@@ -1,0 +1,7 @@
+name: localization
+description: Persian (FA) & English (EN) i18n, RTL/LTR, and Jalali/Gregorian calendar engine for DUO.
+version: 1.0.0
+publish_to: none
+
+environment:
+  sdk: '>=3.5.0 <4.0.0'

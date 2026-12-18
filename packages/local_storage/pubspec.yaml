@@ -1,0 +1,12 @@
+name: local_storage
+description: Encrypted SQLite/SQLCipher storage + FTS5 local search for DUO.
+version: 1.0.0
+publish_to: none
+
+environment:
+  sdk: '>=3.5.0 <4.0.0'
+
+dependencies:
+  shared_models:
+    path: ../shared_models
+  sqflite_common: ^2.5.4+6

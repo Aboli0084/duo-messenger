@@ -1,0 +1,17 @@
+name: messaging_core
+description: Offline-first messaging orchestrator, idempotency, receipts, and exponential backoff for DUO.
+version: 1.0.0
+publish_to: none
+
+environment:
+  sdk: '>=3.5.0 <4.0.0'
+
+dependencies:
+  crypto_core:
+    path: ../crypto_core
+  local_storage:
+    path: ../local_storage
+  provider_interfaces:
+    path: ../provider_interfaces
+  shared_models:
+    path: ../shared_models

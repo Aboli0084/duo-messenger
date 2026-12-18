@@ -1,0 +1,32 @@
+# Secrets & Environment
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+serviceAccountKey.json
+google-services.json
+GoogleService-Info.plist
+
+# Node / Next.js / Cloudflare
+node_modules/
+.next/
+out/
+.wrangler/
+dist/
+coverage/
+
+# Dart / Flutter
+.dart_tool/
+.packages
+build/
+.flutter-plugins
+.flutter-plugins-dependencies
+*.iml
+
+# Local DB / Temp
+*.sqlite
+*.sqlite3
+*.db
+.DS_Store
+Thumbs.db

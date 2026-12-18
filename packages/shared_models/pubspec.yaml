@@ -1,0 +1,10 @@
+name: shared_models
+description: Shared domain models and state machines for DUO.
+version: 1.0.0
+publish_to: none
+
+environment:
+  sdk: '>=3.5.0 <4.0.0'
+
+dependencies:
+  meta: ^1.15.0

@@ -1,0 +1,95 @@
+name: DUO — Build Android APK, Windows EXE & Verify Backend
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+jobs:
+  verify-backend-and-admin:
+    name: Verify Cloudflare Backend & Next.js Admin
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Test Cloudflare Workers Backend
+        working-directory: backend/cloudflare
+        run: |
+          npm install
+          npm run typecheck
+          npm test
+
+      - name: Build Next.js Admin Dashboard
+        working-directory: apps/admin
+        run: |
+          npm install
+          npm run typecheck
+          npm run build
+
+  build-android-apk:
+    name: Build Android Release APK
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Run crypto_core E2EE unit tests
+        working-directory: packages/crypto_core
+        run: |
+          dart pub get
+          dart test
+
+      - name: Generate Android platform runner & build APK
+        working-directory: apps/mobile
+        run: |
+          flutter create . --platforms=android --project-name duo_mobile --org app.duo.messenger
+          flutter pub get
+          flutter analyze --no-fatal-infos --no-fatal-warnings
+          flutter build apk --release
+
+      - name: Upload Android APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: duo-android-release-apk
+          path: apps/mobile/build/app/outputs/flutter-apk/app-release.apk
+          retention-days: 30
+
+  build-windows-exe:
+    name: Build Windows Desktop Release
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Generate Windows runner & build Release EXE
+        working-directory: apps/desktop
+        shell: pwsh
+        run: |
+          flutter config --enable-windows-desktop
+          flutter create . --platforms=windows --project-name duo_desktop --org app.duo.messenger
+          flutter pub get
+          flutter analyze --no-fatal-infos --no-fatal-warnings
+          flutter build windows --release
+
+      - name: Upload Windows Desktop Release Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: duo-desktop-windows
+          path: apps/desktop/build/windows/x64/runner/Release/**
+          retention-days: 30

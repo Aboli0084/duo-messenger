@@ -1,0 +1,1048 @@
+rules_version = '2';
+
+// ===============================================================
+// DUO Private Couple Messenger — Cloud Firestore Security Rules
+// ===============================================================
+//
+// Assumed Data Model
+// ===============================================================
+//
+// Collection: users/{uid}
+// Document ID: Firebase Auth UID
+// Fields:
+//   - uid: string (required, immutable, == {uid})
+//   - email: string | null (optional, valid email, <= 254 chars)
+//   - phone: string | null (optional, <= 20 chars)
+//   - dob: string (required, immutable, YYYY-MM-DD format for 18+ check)
+//   - displayName: string (optional, 1..60 chars)
+//   - locale: string (optional, 2..10 chars)
+//   - activeRelationshipId: string | null (required, null on create, immutable by client)
+//   - status: string (required, enum: active/suspended/banned/deleted, 'active' on create, immutable by client)
+//   - deviceIds: list<string> (required, max 2: 1 primary phone + 1 companion desktop)
+//   - adminRole: string | null (optional, null/absent on user create, immutable by non-owner)
+//   - createdAt: timestamp (required, immutable)
+//   - updatedAt: timestamp (required)
+//
+// Collection: public_profiles/{uid}
+// Document ID: Firebase Auth UID
+// Fields (ZERO PII — email, phone, exactLocation, deviceIds strictly forbidden):
+//   - uid: string (required, immutable, == {uid})
+//   - displayName: string (required, 1..60 chars)
+//   - username: string (required, 3..30 chars, [a-zA-Z0-9_.-])
+//   - age: int (required, 18..120)
+//   - approxCity: string (optional, 1..80 chars)
+//   - languages: list<string> (required, max 10)
+//   - interests: list<string> (required, max 20)
+//   - bio: string (optional, 0..300 chars)
+//   - avatarUrl: string (optional, https URL, <= 500 chars)
+//   - hidden: bool (required)
+//   - updatedAt: timestamp (required)
+//
+// Collection: devices/{deviceId}
+// Document ID: Client-generated device UUID
+// Fields:
+//   - uid: string (required, immutable, == request.auth.uid)
+//   - platform: string (required, immutable, enum: android/ios/windows/macos/linux)
+//   - role: string (required, immutable, enum: primary_phone/desktop)
+//   - ed25519PublicKey: string (required, 32..256 chars)
+//   - x25519PreKeyBundle: map (required, allowed keys only)
+//   - deviceLabel: string (optional, 1..60 chars)
+//   - createdAt: timestamp (required, immutable)
+//   - revokedAt: timestamp | null (optional, null on create)
+//
+// Collection: relationships/{relId}
+// Document ID: Backend-generated relationship ID
+// Fields:
+//   - partnerA: string (required, immutable)
+//   - partnerB: string (required, immutable, != partnerA)
+//   - status: string (required, enum: active/unpaired)
+//   - createdAt: timestamp (required, immutable)
+//   - unpairedAt: timestamp | null (optional)
+//   - unpairedBy: string | null (optional)
+//
+// Collection: invitations/{invId}
+// Document ID: Auto-generated ID
+// Fields:
+//   - inviterUid: string (required, immutable)
+//   - inviteeUid: string (required, immutable, != inviterUid)
+//   - tokenHash: string (required, immutable, 32..128 chars)
+//   - status: string (required, enum: pending/accepted/confirmed/rejected/expired)
+//   - createdAt: timestamp (required, immutable)
+//   - expiresAt: timestamp (required, immutable, <= createdAt + 7 days)
+//
+// Collection: discovery_preferences/{uid}
+// Document ID: Firebase Auth UID
+// Fields:
+//   - uid: string (required, immutable, == {uid})
+//   - minAge: int (required, 18..120)
+//   - maxAge: int (required, minAge..120)
+//   - languages: list<string> (required, max 10)
+//   - interests: list<string> (required, max 20)
+//   - approxCity: string (optional, 1..80 chars)
+//   - discoverEnabled: bool (required)
+//   - updatedAt: timestamp (required)
+//
+// Collection: likes/{likeId}
+// Document ID: "{fromUid}_{toUid}"
+// Fields:
+//   - fromUid: string (required, immutable)
+//   - toUid: string (required, immutable, != fromUid)
+//   - createdAt: timestamp (required, immutable)
+//
+// Collection: matches/{matchId}
+// Document ID: Auto-generated or canonical sorted UID pair
+// Fields:
+//   - userA: string (required, immutable)
+//   - userB: string (required, immutable, != userA)
+//   - approvedByA: bool (required)
+//   - approvedByB: bool (required)
+//   - status: string (required, enum: pending/approved/rejected/expired)
+//   - createdAt: timestamp (required, immutable)
+//   - expiresAt: timestamp (required, immutable, <= createdAt + 7 days)
+//
+// Collection: connection_requests/{reqId}
+// Document ID: Auto-generated ID
+// Fields:
+//   - fromUid: string (required, immutable)
+//   - toUid: string (required, immutable, != fromUid)
+//   - status: string (required, enum: pending/accepted/rejected/expired)
+//   - createdAt: timestamp (required, immutable)
+//   - expiresAt: timestamp (required, immutable, <= createdAt + 7 days)
+//
+// Collection: blocks/{blockId}
+// Document ID: "{blockerUid}_{blockedUid}"
+// Fields:
+//   - blockerUid: string (required, immutable)
+//   - blockedUid: string (required, immutable, != blockerUid)
+//   - createdAt: timestamp (required, immutable)
+//
+// Collection: reports/{reportId}
+// Document ID: Auto-generated ID
+// Fields:
+//   - reporterUid: string (required, immutable)
+//   - targetUid: string (required, immutable, != reporterUid)
+//   - category: string (required, immutable, enum)
+//   - userConsentedEvidence: string (optional, immutable, <= 2000 chars)
+//   - status: string (required, enum: open/reviewing/resolved/dismissed)
+//   - reviewedBy: string | null (optional)
+//   - createdAt: timestamp (required, immutable)
+//   - updatedAt: timestamp (optional)
+//
+// Collection: signaling_sessions/{sessionId}
+// Document ID: Auto-generated ID
+// Fields (ZERO PLAINTEXT — plaintext, messageBody strictly forbidden):
+//   - relationshipId: string (required, immutable)
+//   - senderUid: string (required, immutable)
+//   - offerSdp: string (optional, <= 16384 chars)
+//   - answerSdp: string (optional, <= 16384 chars)
+//   - iceCandidates: list (optional, max 50)
+//   - nonce: string (required, 16..128 chars)
+//   - createdAt: timestamp (required, immutable)
+//   - expiresAt: timestamp (required, > request.time && <= request.time + 5 minutes)
+//
+// Collection: app_settings/{key}
+// Document ID: Setting key
+// Fields:
+//   - minAndroidVersion: string (optional, <= 32 chars)
+//   - minIosVersion: string (optional, <= 32 chars)
+//   - minDesktopVersion: string (optional, <= 32 chars)
+//   - maintenanceMode: bool (optional)
+//   - maintenanceMessage: string (optional, <= 500 chars)
+//   - publicConfig: map (optional, <= 30 keys)
+//   - updatedBy: string (required, 1..128 chars)
+//   - updatedAt: timestamp (required)
+//
+// Collection: feature_flags/{flag}
+// Document ID: Flag identifier
+// Fields:
+//   - enabled: bool (required)
+//   - rolloutPercent: int (required, 0..100)
+//   - description: string (optional, <= 200 chars)
+//   - updatedBy: string (required, == request.auth.uid)
+//   - updatedAt: timestamp (required)
+//
+// Collection: admin_roles/{uid}
+// Document ID: Firebase Auth UID
+// Fields:
+//   - uid: string (required, immutable, == {uid})
+//   - role: string (required, enum: owner/admin/tech_operator/support/moderator/analyst)
+//   - mfaRequired: bool (required, must be true)
+//   - grantedBy: string (required, 1..128 chars)
+//   - createdAt: timestamp (required, immutable)
+//   - updatedAt: timestamp (required)
+//
+// Collection: security_events/{eventId}
+// Document ID: Backend-generated ID (append-only via Admin SDK)
+// Fields:
+//   - uid: string | null
+//   - eventType: string
+//   - ipHash: string
+//   - severity: string (low/medium/high/critical)
+//   - createdAt: timestamp
+//
+// Collection: support_ticket_metadata/{ticketId}
+// Document ID: Auto-generated ID
+// Fields:
+//   - uid: string (required, immutable)
+//   - category: string (required, enum)
+//   - priority: string (required, enum: low/normal/high/urgent)
+//   - diagnosticsOptIn: bool (required, immutable)
+//   - status: string (required, enum: open/in_progress/waiting_user/resolved/closed)
+//   - assignedTo: string | null (optional)
+//   - createdAt: timestamp (required, immutable)
+//   - updatedAt: timestamp (required)
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Core Auth & Ownership Helpers
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isDocOwner() {
+      return isAuthenticated() && request.auth.uid == resource.data.uid;
+    }
+
+    function uidUnchanged() {
+      return !('uid' in request.resource.data) ||
+        request.resource.data.uid == request.auth.uid;
+    }
+
+    function uidNotModified() {
+      return !('uid' in request.resource.data) ||
+        request.resource.data.uid == resource.data.uid;
+    }
+
+    // ===============================================================
+    // Trusted RBAC Helpers (Derived strictly from Auth Custom Claims)
+    // ===============================================================
+
+    function getAdminRole() {
+      return isAuthenticated() && ('adminRole' in request.auth.token)
+        ? request.auth.token.adminRole
+        : null;
+    }
+
+    function hasAdminRole(allowedRoles) {
+      return getAdminRole() != null && getAdminRole() in allowedRoles;
+    }
+
+    function isOwnerAdmin() {
+      return hasAdminRole(['owner']);
+    }
+
+    function isAdmin() {
+      return hasAdminRole(['owner', 'admin']);
+    }
+
+    function isModerator() {
+      return hasAdminRole(['owner', 'admin', 'moderator']);
+    }
+
+    function isSupport() {
+      return hasAdminRole(['owner', 'admin', 'support']);
+    }
+
+    function isTechOperator() {
+      return hasAdminRole(['owner', 'admin', 'tech_operator']);
+    }
+
+    function isSecurityReader() {
+      return hasAdminRole(['owner', 'admin', 'tech_operator', 'analyst']);
+    }
+
+    // ===============================================================
+    // User State, Relationship & Block Helpers
+    // ===============================================================
+
+    function userDocExists(uid) {
+      return exists(/databases/$(database)/documents/users/$(uid));
+    }
+
+    function getUserDoc(uid) {
+      return get(/databases/$(database)/documents/users/$(uid)).data;
+    }
+
+    function isSingleUser() {
+      return isAuthenticated() &&
+        userDocExists(request.auth.uid) &&
+        getUserDoc(request.auth.uid).activeRelationshipId == null &&
+        getUserDoc(request.auth.uid).status == 'active';
+    }
+
+    function isVerifiedSingleUser() {
+      return isSingleUser() &&
+        (
+          ('email_verified' in request.auth.token && request.auth.token.email_verified == true) ||
+          ('phone_number' in request.auth.token && request.auth.token.phone_number != null)
+        );
+    }
+
+    function isBlockedEitherWay(uidA, uidB) {
+      return exists(/databases/$(database)/documents/blocks/$(uidA + '_' + uidB)) ||
+        exists(/databases/$(database)/documents/blocks/$(uidB + '_' + uidA));
+    }
+
+    function isActivePartnerOf(relId) {
+      return isAuthenticated() &&
+        relId is string && relId.size() > 0 && relId.size() <= 128 &&
+        exists(/databases/$(database)/documents/relationships/$(relId)) &&
+        get(/databases/$(database)/documents/relationships/$(relId)).data.status == 'active' &&
+        (
+          get(/databases/$(database)/documents/relationships/$(relId)).data.partnerA == request.auth.uid ||
+          get(/databases/$(database)/documents/relationships/$(relId)).data.partnerB == request.auth.uid
+        );
+    }
+
+    // ===============================================================
+    // Generic Field & Schema Validation Helpers
+    // ===============================================================
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidOptionalString(data, field, minLen, maxLen) {
+      return !(field in data) || isValidString(data[field], minLen, maxLen);
+    }
+
+    function isValidNullableString(data, field, minLen, maxLen) {
+      return !(field in data) || data[field] == null || isValidString(data[field], minLen, maxLen);
+    }
+
+    function isValidEmail(email) {
+      return email is string &&
+        email.size() <= 254 &&
+        email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    function isValidHttpsUrl(url) {
+      return url is string &&
+        url.size() <= 500 &&
+        url.matches("^https://.*");
+    }
+
+    function isValidDobString(dob) {
+      return dob is string && dob.matches("^\\d{4}-\\d{2}-\\d{2}$");
+    }
+
+    function isValidList(listVal, maxSize) {
+      return listVal is list && listVal.size() <= maxSize;
+    }
+
+    function isRecent(ts) {
+      return ts is timestamp &&
+        ts > request.time - duration.value(5, 'm') &&
+        ts <= request.time + duration.value(1, 'm');
+    }
+
+    // ===============================================================
+    // Domain Validators (Used in BOTH create and update)
+    // ===============================================================
+
+    function isValidUser(data, uid) {
+      return hasOnlyAllowedFields([
+          'uid', 'email', 'phone', 'dob', 'displayName', 'locale',
+          'activeRelationshipId', 'status', 'deviceIds', 'adminRole',
+          'createdAt', 'updatedAt'
+        ]) &&
+        hasRequiredFields([
+          'uid', 'dob', 'activeRelationshipId', 'status',
+          'deviceIds', 'createdAt', 'updatedAt'
+        ]) &&
+        data.uid == uid &&
+        isValidDobString(data.dob) &&
+        (!('email' in data) || data.email == null || isValidEmail(data.email)) &&
+        isValidNullableString(data, 'phone', 7, 20) &&
+        isValidOptionalString(data, 'displayName', 1, 60) &&
+        isValidOptionalString(data, 'locale', 2, 10) &&
+        (data.activeRelationshipId == null || isValidString(data.activeRelationshipId, 1, 128)) &&
+        data.status in ['active', 'suspended', 'banned', 'deleted'] &&
+        isValidList(data.deviceIds, 2) &&
+        (!('adminRole' in data) || data.adminRole == null ||
+          data.adminRole in ['owner', 'admin', 'tech_operator', 'support', 'moderator', 'analyst']) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPublicProfile(data, uid) {
+      return !data.keys().hasAny(['email', 'phone', 'exactLocation', 'deviceIds']) &&
+        hasOnlyAllowedFields([
+          'uid', 'displayName', 'username', 'age', 'approxCity',
+          'languages', 'interests', 'bio', 'avatarUrl', 'hidden', 'updatedAt'
+        ]) &&
+        hasRequiredFields([
+          'uid', 'displayName', 'username', 'age',
+          'languages', 'interests', 'hidden', 'updatedAt'
+        ]) &&
+        data.uid == uid &&
+        isValidString(data.displayName, 1, 60) &&
+        isValidString(data.username, 3, 30) &&
+        data.username.matches("^[a-zA-Z0-9_.-]+$") &&
+        data.age is int && data.age >= 18 && data.age <= 120 &&
+        isValidOptionalString(data, 'approxCity', 1, 80) &&
+        isValidList(data.languages, 10) &&
+        isValidList(data.interests, 20) &&
+        isValidOptionalString(data, 'bio', 0, 300) &&
+        (!('avatarUrl' in data) || isValidHttpsUrl(data.avatarUrl)) &&
+        data.hidden is bool &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPreKeyBundle(bundle) {
+      return bundle is map &&
+        bundle.keys().hasOnly([
+          'identityKey', 'signedPreKey', 'signedPreKeySignature',
+          'signedPreKeyId', 'oneTimePreKeys'
+        ]) &&
+        bundle.keys().hasAll(['identityKey', 'signedPreKey', 'signedPreKeySignature']) &&
+        isValidString(bundle.identityKey, 32, 256) &&
+        isValidString(bundle.signedPreKey, 32, 256) &&
+        isValidString(bundle.signedPreKeySignature, 32, 512) &&
+        (!('signedPreKeyId' in bundle) || (bundle.signedPreKeyId is int && bundle.signedPreKeyId >= 0)) &&
+        (!('oneTimePreKeys' in bundle) || isValidList(bundle.oneTimePreKeys, 100));
+    }
+
+    function isValidDevice(data) {
+      return hasOnlyAllowedFields([
+          'uid', 'platform', 'role', 'ed25519PublicKey',
+          'x25519PreKeyBundle', 'deviceLabel', 'createdAt', 'revokedAt'
+        ]) &&
+        hasRequiredFields([
+          'uid', 'platform', 'role', 'ed25519PublicKey',
+          'x25519PreKeyBundle', 'createdAt'
+        ]) &&
+        isValidString(data.uid, 1, 128) &&
+        data.platform in ['android', 'ios', 'windows', 'macos', 'linux'] &&
+        data.role in ['primary_phone', 'desktop'] &&
+        isValidString(data.ed25519PublicKey, 32, 256) &&
+        isValidPreKeyBundle(data.x25519PreKeyBundle) &&
+        isValidOptionalString(data, 'deviceLabel', 1, 60) &&
+        data.createdAt is timestamp &&
+        (!('revokedAt' in data) || data.revokedAt == null || data.revokedAt is timestamp);
+    }
+
+    function isValidRelationship(data) {
+      return hasOnlyAllowedFields([
+          'partnerA', 'partnerB', 'status', 'createdAt', 'unpairedAt', 'unpairedBy'
+        ]) &&
+        hasRequiredFields(['partnerA', 'partnerB', 'status', 'createdAt']) &&
+        isValidString(data.partnerA, 1, 128) &&
+        isValidString(data.partnerB, 1, 128) &&
+        data.partnerA != data.partnerB &&
+        data.status in ['active', 'unpaired'] &&
+        data.createdAt is timestamp &&
+        (!('unpairedAt' in data) || data.unpairedAt == null || data.unpairedAt is timestamp) &&
+        isValidNullableString(data, 'unpairedBy', 1, 128);
+    }
+
+    function isValidInvitation(data) {
+      return hasOnlyAllowedFields([
+          'inviterUid', 'inviteeUid', 'tokenHash', 'status', 'createdAt', 'expiresAt'
+        ]) &&
+        hasRequiredFields([
+          'inviterUid', 'inviteeUid', 'tokenHash', 'status', 'createdAt', 'expiresAt'
+        ]) &&
+        isValidString(data.inviterUid, 1, 128) &&
+        isValidString(data.inviteeUid, 1, 128) &&
+        data.inviterUid != data.inviteeUid &&
+        isValidString(data.tokenHash, 32, 128) &&
+        data.status in ['pending', 'accepted', 'confirmed', 'rejected', 'expired'] &&
+        data.createdAt is timestamp &&
+        data.expiresAt is timestamp;
+    }
+
+    function isValidDiscoveryPreferences(data, uid) {
+      return hasOnlyAllowedFields([
+          'uid', 'minAge', 'maxAge', 'languages', 'interests',
+          'approxCity', 'discoverEnabled', 'updatedAt'
+        ]) &&
+        hasRequiredFields([
+          'uid', 'minAge', 'maxAge', 'languages', 'interests',
+          'discoverEnabled', 'updatedAt'
+        ]) &&
+        data.uid == uid &&
+        data.minAge is int && data.minAge >= 18 && data.minAge <= 120 &&
+        data.maxAge is int && data.maxAge >= data.minAge && data.maxAge <= 120 &&
+        isValidList(data.languages, 10) &&
+        isValidList(data.interests, 20) &&
+        isValidOptionalString(data, 'approxCity', 1, 80) &&
+        data.discoverEnabled is bool &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidLike(data) {
+      return hasOnlyAllowedFields(['fromUid', 'toUid', 'createdAt']) &&
+        hasRequiredFields(['fromUid', 'toUid', 'createdAt']) &&
+        isValidString(data.fromUid, 1, 128) &&
+        isValidString(data.toUid, 1, 128) &&
+        data.fromUid != data.toUid &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidMatch(data) {
+      return hasOnlyAllowedFields([
+          'userA', 'userB', 'approvedByA', 'approvedByB', 'status', 'createdAt', 'expiresAt'
+        ]) &&
+        hasRequiredFields([
+          'userA', 'userB', 'approvedByA', 'approvedByB', 'status', 'createdAt', 'expiresAt'
+        ]) &&
+        isValidString(data.userA, 1, 128) &&
+        isValidString(data.userB, 1, 128) &&
+        data.userA != data.userB &&
+        data.approvedByA is bool &&
+        data.approvedByB is bool &&
+        data.status in ['pending', 'approved', 'rejected', 'expired'] &&
+        data.createdAt is timestamp &&
+        data.expiresAt is timestamp;
+    }
+
+    function isValidConnectionRequest(data) {
+      return hasOnlyAllowedFields(['fromUid', 'toUid', 'status', 'createdAt', 'expiresAt']) &&
+        hasRequiredFields(['fromUid', 'toUid', 'status', 'createdAt', 'expiresAt']) &&
+        isValidString(data.fromUid, 1, 128) &&
+        isValidString(data.toUid, 1, 128) &&
+        data.fromUid != data.toUid &&
+        data.status in ['pending', 'accepted', 'rejected', 'expired'] &&
+        data.createdAt is timestamp &&
+        data.expiresAt is timestamp;
+    }
+
+    function isValidBlock(data) {
+      return hasOnlyAllowedFields(['blockerUid', 'blockedUid', 'createdAt']) &&
+        hasRequiredFields(['blockerUid', 'blockedUid', 'createdAt']) &&
+        isValidString(data.blockerUid, 1, 128) &&
+        isValidString(data.blockedUid, 1, 128) &&
+        data.blockerUid != data.blockedUid &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidReport(data) {
+      return hasOnlyAllowedFields([
+          'reporterUid', 'targetUid', 'category', 'userConsentedEvidence',
+          'status', 'reviewedBy', 'createdAt', 'updatedAt'
+        ]) &&
+        hasRequiredFields(['reporterUid', 'targetUid', 'category', 'status', 'createdAt']) &&
+        isValidString(data.reporterUid, 1, 128) &&
+        isValidString(data.targetUid, 1, 128) &&
+        data.reporterUid != data.targetUid &&
+        data.category in [
+          'harassment', 'spam', 'underage', 'impersonation', 'inappropriate_content', 'other'
+        ] &&
+        isValidOptionalString(data, 'userConsentedEvidence', 0, 2000) &&
+        data.status in ['open', 'reviewing', 'resolved', 'dismissed'] &&
+        isValidNullableString(data, 'reviewedBy', 1, 128) &&
+        data.createdAt is timestamp &&
+        (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
+    function isValidSignalingSession(data) {
+      return !data.keys().hasAny(['plaintext', 'messageBody']) &&
+        hasOnlyAllowedFields([
+          'relationshipId', 'senderUid', 'offerSdp', 'answerSdp',
+          'iceCandidates', 'nonce', 'createdAt', 'expiresAt'
+        ]) &&
+        hasRequiredFields(['relationshipId', 'senderUid', 'nonce', 'createdAt', 'expiresAt']) &&
+        isValidString(data.relationshipId, 1, 128) &&
+        isValidString(data.senderUid, 1, 128) &&
+        isValidOptionalString(data, 'offerSdp', 1, 16384) &&
+        isValidOptionalString(data, 'answerSdp', 1, 16384) &&
+        (!('iceCandidates' in data) || isValidList(data.iceCandidates, 50)) &&
+        isValidString(data.nonce, 16, 128) &&
+        data.createdAt is timestamp &&
+        data.expiresAt is timestamp &&
+        data.expiresAt > request.time &&
+        data.expiresAt <= request.time + duration.value(5, 'm');
+    }
+
+    function isValidAppSetting(data) {
+      return hasOnlyAllowedFields([
+          'minAndroidVersion', 'minIosVersion', 'minDesktopVersion',
+          'maintenanceMode', 'maintenanceMessage', 'publicConfig',
+          'updatedBy', 'updatedAt'
+        ]) &&
+        hasRequiredFields(['updatedBy', 'updatedAt']) &&
+        isValidOptionalString(data, 'minAndroidVersion', 1, 32) &&
+        isValidOptionalString(data, 'minIosVersion', 1, 32) &&
+        isValidOptionalString(data, 'minDesktopVersion', 1, 32) &&
+        (!('maintenanceMode' in data) || data.maintenanceMode is bool) &&
+        isValidOptionalString(data, 'maintenanceMessage', 0, 500) &&
+        (!('publicConfig' in data) || (data.publicConfig is map && data.publicConfig.size() <= 30)) &&
+        isValidString(data.updatedBy, 1, 128) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidFeatureFlag(data) {
+      return hasOnlyAllowedFields([
+          'enabled', 'rolloutPercent', 'description', 'updatedBy', 'updatedAt'
+        ]) &&
+        hasRequiredFields(['enabled', 'rolloutPercent', 'updatedBy', 'updatedAt']) &&
+        data.enabled is bool &&
+        data.rolloutPercent is int && data.rolloutPercent >= 0 && data.rolloutPercent <= 100 &&
+        isValidOptionalString(data, 'description', 0, 200) &&
+        isValidString(data.updatedBy, 1, 128) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAdminRole(data, uid) {
+      return hasOnlyAllowedFields([
+          'uid', 'role', 'mfaRequired', 'grantedBy', 'createdAt', 'updatedAt'
+        ]) &&
+        hasRequiredFields(['uid', 'role', 'mfaRequired', 'grantedBy', 'createdAt', 'updatedAt']) &&
+        data.uid == uid &&
+        data.role in ['owner', 'admin', 'tech_operator', 'support', 'moderator', 'analyst'] &&
+        data.mfaRequired == true &&
+        isValidString(data.grantedBy, 1, 128) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSupportTicket(data) {
+      return hasOnlyAllowedFields([
+          'uid', 'category', 'priority', 'diagnosticsOptIn',
+          'status', 'assignedTo', 'createdAt', 'updatedAt'
+        ]) &&
+        hasRequiredFields([
+          'uid', 'category', 'priority', 'diagnosticsOptIn',
+          'status', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidString(data.uid, 1, 128) &&
+        data.category in ['account', 'pairing', 'sync', 'backup', 'billing', 'safety', 'other'] &&
+        data.priority in ['low', 'normal', 'high', 'urgent'] &&
+        data.diagnosticsOptIn is bool &&
+        data.status in ['open', 'in_progress', 'waiting_user', 'resolved', 'closed'] &&
+        isValidNullableString(data, 'assignedTo', 1, 128) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // ===============================================================
+    // 1. users/{uid} — Private Account & PII (Owner-Only Read)
+    // ===============================================================
+    match /users/{uid} {
+      allow read: if isOwner(uid);
+
+      allow create: if isOwner(uid) &&
+        uidUnchanged() &&
+        isValidUser(request.resource.data, uid) &&
+        request.resource.data.activeRelationshipId == null &&
+        request.resource.data.status == 'active' &&
+        (!('adminRole' in request.resource.data) || request.resource.data.adminRole == null) &&
+        request.resource.data.createdAt == request.time &&
+        request.resource.data.updatedAt == request.time;
+
+      allow update: if isValidUser(request.resource.data, uid) &&
+        uidNotModified() &&
+        (
+          (isOwner(uid) &&
+            areImmutableFieldsUnchanged([
+              'uid', 'dob', 'createdAt', 'activeRelationshipId', 'status', 'adminRole'
+            ])) ||
+          (isAdmin() &&
+            areImmutableFieldsUnchanged(['uid', 'dob', 'createdAt']) &&
+            (isOwnerAdmin() || areImmutableFieldsUnchanged(['adminRole'])))
+        );
+
+      allow delete: if false;
+    }
+
+    // ===============================================================
+    // 2. public_profiles/{uid} — Discover Profiles (Zero PII)
+    // ===============================================================
+    match /public_profiles/{uid} {
+      allow get: if isOwner(uid) ||
+        isModerator() ||
+        (isVerifiedSingleUser() &&
+          resource.data.hidden == false &&
+          !isBlockedEitherWay(request.auth.uid, uid));
+
+      allow list: if isModerator() ||
+        (isVerifiedSingleUser() &&
+          resource.data.hidden == false &&
+          request.query.limit <= 50);
+
+      allow create: if isOwner(uid) &&
+        isSingleUser() &&
+        isValidPublicProfile(request.resource.data, uid);
+
+      allow update: if isOwner(uid) &&
+        isValidPublicProfile(request.resource.data, uid) &&
+        areImmutableFieldsUnchanged(['uid']);
+
+      allow delete: if isOwner(uid) || isModerator();
+    }
+
+    // ===============================================================
+    // 3. devices/{deviceId} — Device Identity & E2EE Public Keys
+    // ===============================================================
+    match /devices/{deviceId} {
+      allow read: if isDocOwner();
+
+      allow create: if isAuthenticated() &&
+        request.resource.data.uid == request.auth.uid &&
+        isValidDevice(request.resource.data) &&
+        (!('revokedAt' in request.resource.data) || request.resource.data.revokedAt == null) &&
+        request.resource.data.createdAt == request.time;
+
+      allow update: if isDocOwner() &&
+        uidNotModified() &&
+        isValidDevice(request.resource.data) &&
+        areImmutableFieldsUnchanged(['uid', 'platform', 'role', 'createdAt']);
+
+      allow delete: if isDocOwner();
+    }
+
+    // ===============================================================
+    // 4. relationships/{relId} — Strict 1:1 Couple State
+    // ===============================================================
+    match /relationships/{relId} {
+      allow read: if (isAuthenticated() &&
+          (resource.data.partnerA == request.auth.uid ||
+           resource.data.partnerB == request.auth.uid)) ||
+        isAdmin() || isSupport() || isTechOperator();
+
+      // Atomic pairing must be executed via backend Admin SDK (/v1/relationships/pair)
+      allow create: if false;
+
+      // Either active partner may trigger an immediate unpair transition
+      allow update: if isAuthenticated() &&
+        (resource.data.partnerA == request.auth.uid ||
+         resource.data.partnerB == request.auth.uid) &&
+        isValidRelationship(request.resource.data) &&
+        areImmutableFieldsUnchanged(['partnerA', 'partnerB', 'createdAt']) &&
+        resource.data.status == 'active' &&
+        request.resource.data.status == 'unpaired' &&
+        request.resource.data.unpairedBy == request.auth.uid &&
+        isRecent(request.resource.data.unpairedAt);
+
+      allow delete: if false;
+    }
+
+    // ===============================================================
+    // 5. invitations/{invId} — Bilateral Partner Invitations (7d TTL)
+    // ===============================================================
+    match /invitations/{invId} {
+      allow read: if isAuthenticated() &&
+        (resource.data.inviterUid == request.auth.uid ||
+         resource.data.inviteeUid == request.auth.uid);
+
+      allow create: if isSingleUser() &&
+        request.resource.data.inviterUid == request.auth.uid &&
+        request.resource.data.inviteeUid != request.auth.uid &&
+        !isBlockedEitherWay(request.auth.uid, request.resource.data.inviteeUid) &&
+        request.resource.data.status == 'pending' &&
+        request.resource.data.createdAt == request.time &&
+        request.resource.data.expiresAt > request.time &&
+        request.resource.data.expiresAt <= request.time + duration.value(7, 'd') &&
+        isValidInvitation(request.resource.data);
+
+      allow update: if isSingleUser() &&
+        isValidInvitation(request.resource.data) &&
+        areImmutableFieldsUnchanged([
+          'inviterUid', 'inviteeUid', 'tokenHash', 'createdAt', 'expiresAt'
+        ]) &&
+        (
+          (resource.data.inviteeUid == request.auth.uid &&
+            resource.data.status == 'pending' &&
+            request.time < resource.data.expiresAt &&
+            request.resource.data.status in ['accepted', 'rejected']) ||
+          (resource.data.inviterUid == request.auth.uid &&
+            (
+              (resource.data.status == 'accepted' &&
+                request.time < resource.data.expiresAt &&
+                request.resource.data.status in ['confirmed', 'rejected']) ||
+              (resource.data.status == 'pending' &&
+                request.resource.data.status == 'expired')
+            ))
+        );
+
+      allow delete: if isAuthenticated() &&
+        resource.data.inviterUid == request.auth.uid &&
+        resource.data.status in ['pending', 'rejected', 'expired'];
+    }
+
+    // ===============================================================
+    // 6. discovery_preferences/{uid} — Owner-Only Preferences
+    // ===============================================================
+    match /discovery_preferences/{uid} {
+      allow read: if isOwner(uid);
+
+      allow create: if isOwner(uid) &&
+        isValidDiscoveryPreferences(request.resource.data, uid);
+
+      allow update: if isOwner(uid) &&
+        isValidDiscoveryPreferences(request.resource.data, uid) &&
+        areImmutableFieldsUnchanged(['uid']);
+
+      allow delete: if isOwner(uid);
+    }
+
+    // ===============================================================
+    // 7a. likes/{likeId} — Single Users Only, Scoped to Participants
+    // ===============================================================
+    match /likes/{likeId} {
+      allow read: if isSingleUser() &&
+        (resource.data.fromUid == request.auth.uid ||
+         resource.data.toUid == request.auth.uid);
+
+      allow create: if isSingleUser() &&
+        request.resource.data.fromUid == request.auth.uid &&
+        request.resource.data.toUid != request.auth.uid &&
+        likeId == (request.auth.uid + '_' + request.resource.data.toUid) &&
+        !isBlockedEitherWay(request.auth.uid, request.resource.data.toUid) &&
+        request.resource.data.createdAt == request.time &&
+        isValidLike(request.resource.data);
+
+      allow update: if false;
+
+      allow delete: if isSingleUser() &&
+        resource.data.fromUid == request.auth.uid;
+    }
+
+    // ===============================================================
+    // 7b. matches/{matchId} — Bilateral Approval, Single Users Only
+    // ===============================================================
+    match /matches/{matchId} {
+      allow read: if isSingleUser() &&
+        (resource.data.userA == request.auth.uid ||
+         resource.data.userB == request.auth.uid);
+
+      allow create: if isSingleUser() &&
+        (request.resource.data.userA == request.auth.uid ||
+         request.resource.data.userB == request.auth.uid) &&
+        exists(/databases/$(database)/documents/likes/$(request.resource.data.userA + '_' + request.resource.data.userB)) &&
+        exists(/databases/$(database)/documents/likes/$(request.resource.data.userB + '_' + request.resource.data.userA)) &&
+        !isBlockedEitherWay(request.resource.data.userA, request.resource.data.userB) &&
+        request.resource.data.approvedByA == false &&
+        request.resource.data.approvedByB == false &&
+        request.resource.data.status == 'pending' &&
+        request.resource.data.createdAt == request.time &&
+        request.resource.data.expiresAt > request.time &&
+        request.resource.data.expiresAt <= request.time + duration.value(7, 'd') &&
+        isValidMatch(request.resource.data);
+
+      allow update: if isSingleUser() &&
+        isValidMatch(request.resource.data) &&
+        areImmutableFieldsUnchanged(['userA', 'userB', 'createdAt', 'expiresAt']) &&
+        resource.data.status == 'pending' &&
+        request.time < resource.data.expiresAt &&
+        (
+          (resource.data.userA == request.auth.uid &&
+            request.resource.data.approvedByB == resource.data.approvedByB) ||
+          (resource.data.userB == request.auth.uid &&
+            request.resource.data.approvedByA == resource.data.approvedByA)
+        ) &&
+        (
+          request.resource.data.status == 'rejected' ||
+          (request.resource.data.status == 'pending' &&
+            !(request.resource.data.approvedByA && request.resource.data.approvedByB)) ||
+          (request.resource.data.status == 'approved' &&
+            request.resource.data.approvedByA == true &&
+            request.resource.data.approvedByB == true)
+        );
+
+      allow delete: if false;
+    }
+
+    // ===============================================================
+    // 7c. connection_requests/{reqId} — Single Users Only (7d TTL)
+    // ===============================================================
+    match /connection_requests/{reqId} {
+      allow read: if isSingleUser() &&
+        (resource.data.fromUid == request.auth.uid ||
+         resource.data.toUid == request.auth.uid);
+
+      allow create: if isSingleUser() &&
+        request.resource.data.fromUid == request.auth.uid &&
+        request.resource.data.toUid != request.auth.uid &&
+        !isBlockedEitherWay(request.auth.uid, request.resource.data.toUid) &&
+        request.resource.data.status == 'pending' &&
+        request.resource.data.createdAt == request.time &&
+        request.resource.data.expiresAt > request.time &&
+        request.resource.data.expiresAt <= request.time + duration.value(7, 'd') &&
+        isValidConnectionRequest(request.resource.data);
+
+      allow update: if isSingleUser() &&
+        isValidConnectionRequest(request.resource.data) &&
+        areImmutableFieldsUnchanged(['fromUid', 'toUid', 'createdAt', 'expiresAt']) &&
+        resource.data.status == 'pending' &&
+        (
+          (resource.data.toUid == request.auth.uid &&
+            request.time < resource.data.expiresAt &&
+            request.resource.data.status in ['accepted', 'rejected']) ||
+          (resource.data.fromUid == request.auth.uid &&
+            request.resource.data.status == 'expired')
+        );
+
+      allow delete: if isSingleUser() &&
+        resource.data.fromUid == request.auth.uid &&
+        resource.data.status in ['pending', 'rejected', 'expired'];
+    }
+
+    // ===============================================================
+    // 7d. blocks/{blockId} — Single Users Only, Deterministic ID
+    // ===============================================================
+    match /blocks/{blockId} {
+      allow read: if isSingleUser() &&
+        resource.data.blockerUid == request.auth.uid;
+
+      allow create: if isSingleUser() &&
+        request.resource.data.blockerUid == request.auth.uid &&
+        request.resource.data.blockedUid != request.auth.uid &&
+        blockId == (request.auth.uid + '_' + request.resource.data.blockedUid) &&
+        request.resource.data.createdAt == request.time &&
+        isValidBlock(request.resource.data);
+
+      allow update: if false;
+
+      allow delete: if isSingleUser() &&
+        resource.data.blockerUid == request.auth.uid;
+    }
+
+    // ===============================================================
+    // 8. reports/{reportId} — User Submit, Moderator/Admin Review
+    // ===============================================================
+    match /reports/{reportId} {
+      allow read: if isModerator();
+
+      allow create: if isAuthenticated() &&
+        request.resource.data.reporterUid == request.auth.uid &&
+        request.resource.data.targetUid != request.auth.uid &&
+        request.resource.data.status == 'open' &&
+        (!('reviewedBy' in request.resource.data) || request.resource.data.reviewedBy == null) &&
+        request.resource.data.createdAt == request.time &&
+        isValidReport(request.resource.data);
+
+      allow update: if isModerator() &&
+        isValidReport(request.resource.data) &&
+        areImmutableFieldsUnchanged([
+          'reporterUid', 'targetUid', 'category', 'userConsentedEvidence', 'createdAt'
+        ]);
+
+      allow delete: if false;
+    }
+
+    // ===============================================================
+    // 9. signaling_sessions/{sessionId} — Ephemeral WebRTC (<= 5m, Zero Plaintext)
+    // ===============================================================
+    match /signaling_sessions/{sessionId} {
+      allow read: if isActivePartnerOf(resource.data.relationshipId);
+
+      allow create: if isActivePartnerOf(request.resource.data.relationshipId) &&
+        request.resource.data.senderUid == request.auth.uid &&
+        request.resource.data.createdAt == request.time &&
+        isValidSignalingSession(request.resource.data);
+
+      allow update: if isActivePartnerOf(resource.data.relationshipId) &&
+        isValidSignalingSession(request.resource.data) &&
+        areImmutableFieldsUnchanged(['relationshipId', 'senderUid', 'createdAt']);
+
+      allow delete: if isActivePartnerOf(resource.data.relationshipId);
+    }
+
+    // ===============================================================
+    // 10. app_settings/{key} & feature_flags/{flag}
+    // ===============================================================
+    match /app_settings/{key} {
+      allow read: if isAuthenticated();
+
+      allow create, update: if isAdmin() &&
+        isValidAppSetting(request.resource.data) &&
+        request.resource.data.updatedBy == request.auth.uid;
+
+      allow delete: if isOwnerAdmin();
+    }
+
+    match /feature_flags/{flag} {
+      allow read: if isAuthenticated();
+
+      allow create, update: if isAdmin() &&
+        isValidFeatureFlag(request.resource.data) &&
+        request.resource.data.updatedBy == request.auth.uid;
+
+      allow delete: if isOwnerAdmin();
+    }
+
+    // ===============================================================
+    // 11. Admin RBAC, Security Events & Support Ticket Metadata
+    // ===============================================================
+    match /admin_roles/{uid} {
+      allow read: if isOwner(uid) || isAdmin();
+
+      allow create: if isOwnerAdmin() &&
+        isValidAdminRole(request.resource.data, uid) &&
+        request.resource.data.grantedBy == request.auth.uid &&
+        request.resource.data.createdAt == request.time;
+
+      allow update: if isOwnerAdmin() &&
+        isValidAdminRole(request.resource.data, uid) &&
+        areImmutableFieldsUnchanged(['uid', 'createdAt']) &&
+        request.resource.data.grantedBy == request.auth.uid;
+
+      allow delete: if isOwnerAdmin() && uid != request.auth.uid;
+    }
+
+    match /security_events/{eventId} {
+      allow read: if isSecurityReader();
+      // Append-only via trusted backend Admin SDK
+      allow create, update, delete: if false;
+    }
+
+    match /support_ticket_metadata/{ticketId} {
+      allow read: if isDocOwner() || isSupport() || isTechOperator();
+
+      allow create: if isAuthenticated() &&
+        request.resource.data.uid == request.auth.uid &&
+        request.resource.data.status == 'open' &&
+        request.resource.data.priority in ['low', 'normal'] &&
+        (!('assignedTo' in request.resource.data) || request.resource.data.assignedTo == null) &&
+        request.resource.data.createdAt == request.time &&
+        isValidSupportTicket(request.resource.data);
+
+      allow update: if isValidSupportTicket(request.resource.data) &&
+        uidNotModified() &&
+        (
+          (isSupport() &&
+            areImmutableFieldsUnchanged(['uid', 'createdAt', 'diagnosticsOptIn'])) ||
+          (isDocOwner() &&
+            areImmutableFieldsUnchanged(['uid', 'createdAt', 'diagnosticsOptIn', 'priority', 'assignedTo']) &&
+            (
+              request.resource.data.status == resource.data.status ||
+              (resource.data.status in ['open', 'in_progress', 'waiting_user'] &&
+                request.resource.data.status == 'closed')
+            ))
+        );
+
+      allow delete: if false;
+    }
+
+    // ===============================================================
+    // 12. Default Deny All Unmatched Paths
+    // ===============================================================
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

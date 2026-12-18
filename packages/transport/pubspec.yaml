@@ -1,0 +1,13 @@
+name: transport
+description: WebRTC P2P DataChannel, authenticated TTL signaling, STUN/TURN, and adaptive 1-to-1 calling for DUO.
+version: 1.0.0
+publish_to: none
+
+environment:
+  sdk: '>=3.5.0 <4.0.0'
+
+dependencies:
+  provider_interfaces:
+    path: ../provider_interfaces
+  shared_models:
+    path: ../shared_models

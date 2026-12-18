@@ -1,0 +1,30 @@
+name: duo_desktop
+description: DUO Private Couple Messenger — Independent Multi-Pane Desktop Client (Windows, macOS, Linux).
+version: 1.0.0+1
+publish_to: none
+
+environment:
+  sdk: '>=3.5.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  shared_models:
+    path: ../../packages/shared_models
+  crypto_core:
+    path: ../../packages/crypto_core
+  local_storage:
+    path: ../../packages/local_storage
+  transport:
+    path: ../../packages/transport
+  provider_interfaces:
+    path: ../../packages/provider_interfaces
+  messaging_core:
+    path: ../../packages/messaging_core
+  localization:
+    path: ../../packages/localization
+  design_system:
+    path: ../../packages/design_system
+
+flutter:
+  uses-material-design: true

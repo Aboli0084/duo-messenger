@@ -1,0 +1,22 @@
+name = "duo-secondary-api"
+main = "src/index.ts"
+compatibility_date = "2025-01-24"
+
+[triggers]
+crons = ["0 */6 * * *"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "duo-db"
+database_id = "00000000-0000-0000-0000-000000000000"
+migrations_dir = "migrations"
+
+[[r2_buckets]]
+binding = "MEDIA_BUCKET"
+bucket_name = "duo-encrypted-blobs"
+
+[vars]
+ENVIRONMENT = "production"
+MAX_OFFLINE_TTL_DAYS = "7"
+MAX_FILE_BYTES = "104857600"
+BACKUP_RETENTION_HOURS = "24"
