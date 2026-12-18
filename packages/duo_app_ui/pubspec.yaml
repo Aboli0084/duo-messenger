@@ -1,0 +1,27 @@
+name: duo_app_ui
+description: Complete shared flagship UI, persistent state, Messenger, Calls, Discover, Couple Space & Settings for DUO Mobile and Desktop.
+version: 2.0.0
+publish_to: none
+
+environment:
+  sdk: '>=3.5.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  shared_models:
+    path: ../shared_models
+  crypto_core:
+    path: ../crypto_core
+  local_storage:
+    path: ../local_storage
+  transport:
+    path: ../transport
+  provider_interfaces:
+    path: ../provider_interfaces
+  messaging_core:
+    path: ../messaging_core
+  localization:
+    path: ../localization
+  design_system:
+    path: ../design_system

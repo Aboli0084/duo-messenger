@@ -1,0 +1,477 @@
+import 'package:design_system/design_system.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:localization/localization.dart';
+import '../state/duo_store.dart';
+
+class AuthOnboardingScreen extends StatefulWidget {
+  final DuoStore store;
+  const AuthOnboardingScreen({super.key, required this.store});
+
+  @override
+  State<AuthOnboardingScreen> createState() => _AuthOnboardingScreenState();
+}
+
+class _AuthOnboardingScreenState extends State<AuthOnboardingScreen> {
+  int _step = 0; // 0: Welcome/Form, 1: Email Verify, 2: Pairing Gate
+  bool _isLogin = false;
+  final _nameCtrl = TextEditingController();
+  final _emailCtrl = TextEditingController();
+  final _handleCtrl = TextEditingController();
+  final _passCtrl = TextEditingController();
+  final _verifyCtrl = TextEditingController();
+  final _partnerNameCtrl = TextEditingController();
+  final _partnerCodeCtrl = TextEditingController();
+  int _age = 24;
+  bool _bilateralConsent = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _emailCtrl.dispose();
+    _handleCtrl.dispose();
+    _passCtrl.dispose();
+    _verifyCtrl.dispose();
+    _partnerNameCtrl.dispose();
+    _partnerCodeCtrl.dispose();
+    super.dispose();
+  }
+
+  void _submitAuth() {
+    final isFa = widget.store.isFa;
+    final email = _emailCtrl.text.trim();
+    if (!email.contains('@') || !email.contains('.')) {
+      setState(() => _error = isFa ? 'ایمیل معتبر وارد کنید' : 'Enter a valid email address');
+      return;
+    }
+    if (_passCtrl.text.length < 6) {
+      setState(() => _error = isFa ? 'رمز عبور حداقل ۶ کاراکتر باشد' : 'Password must be at least 6 characters');
+      return;
+    }
+    if (!_isLogin && _nameCtrl.text.trim().isEmpty) {
+      setState(() => _error = isFa ? 'نام نمایشی را وارد کنید' : 'Enter your display name');
+      return;
+    }
+    setState(() {
+      _error = null;
+      _step = 1;
+    });
+  }
+
+  void _confirmVerify() {
+    widget.store.completeSignIn(
+      name: _nameCtrl.text.trim().isEmpty ? 'DUO User' : _nameCtrl.text.trim(),
+      email: _emailCtrl.text.trim(),
+      handle: _handleCtrl.text.trim().isEmpty ? 'duo_member' : _handleCtrl.text.trim(),
+      age: _age,
+    );
+    setState(() => _step = 2);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final store = widget.store;
+    final isFa = store.isFa;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
+    return Scaffold(
+      body: Stack(
+        children: [
+          // Subtle warm radial ambient glow
+          Positioned(
+            top: -120,
+            right: -80,
+            child: Container(
+              width: 380,
+              height: 380,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: RadialGradient(
+                  colors: [
+                    DuoColors.darkAccent.withValues(alpha: isDark ? 0.16 : 0.12),
+                    Colors.transparent,
+                  ],
+                ),
+              ),
+            ),
+          ),
+          Positioned(
+            bottom: -140,
+            left: -100,
+            child: Container(
+              width: 360,
+              height: 360,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: RadialGradient(
+                  colors: [
+                    DuoColors.indigo.withValues(alpha: isDark ? 0.14 : 0.10),
+                    Colors.transparent,
+                  ],
+                ),
+              ),
+            ),
+          ),
+          SafeArea(
+            child: Column(
+              children: [
+                // Top quick bar: Language & Theme
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                  child: Row(
+                    children: [
+                      const DuoAvatar(name: 'D', size: 36),
+                      const SizedBox(width: 10),
+                      Text(
+                        'DUO',
+                        style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 1.4,
+                            ),
+                      ),
+                      const Spacer(),
+                      TextButton(
+                        onPressed: () => store.setLocale(isFa ? DuoLocale.en : DuoLocale.fa),
+                        child: Text(isFa ? 'EN' : 'فارسی'),
+                      ),
+                      IconButton(
+                        icon: Icon(isDark ? Icons.light_mode_outlined : Icons.dark_mode_outlined),
+                        onPressed: () => store.setTheme(isDark ? ThemeMode.light : ThemeMode.dark),
+                      ),
+                    ],
+                  ),
+                ),
+                Expanded(
+                  child: Center(
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.all(20),
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 460),
+                        child: Card(
+                          child: Padding(
+                            padding: const EdgeInsets.all(28),
+                            child: _step == 0
+                                ? _buildAuthForm(context, isFa)
+                                : (_step == 1 ? _buildVerifyStep(context, isFa) : _buildPairingGate(context, isFa)),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildAuthForm(BuildContext context, bool isFa) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          isFa ? 'فضای خصوصی و امن برای دو نفر' : 'One account. One private space for two.',
+          style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700, height: 1.3),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          isFa
+              ? 'رمزنگاری سرتاسری واقعی، ارتباط مستقیم P2P، بدون سرور میانی خوانا.'
+              : 'End-to-end encrypted, P2P-first messaging and Couple Space with zero plaintext cloud storage.',
+          style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: Theme.of(context).brightness == Brightness.dark
+                    ? DuoColors.darkInkMuted
+                    : DuoColors.lightInkMuted,
+              ),
+        ),
+        const SizedBox(height: 22),
+        SegmentedButton<bool>(
+          segments: [
+            ButtonSegment(value: false, label: Text(isFa ? 'ساخت حساب' : 'Create Account')),
+            ButtonSegment(value: true, label: Text(isFa ? 'ورود' : 'Sign In')),
+          ],
+          selected: {_isLogin},
+          onSelectionChanged: (s) => setState(() {
+            _isLogin = s.first;
+            _error = null;
+          }),
+        ),
+        const SizedBox(height: 18),
+        if (!_isLogin) ...[
+          TextField(
+            controller: _nameCtrl,
+            decoration: InputDecoration(
+              labelText: isFa ? 'نام نمایشی' : 'Display Name',
+              prefixIcon: const Icon(Icons.person_outline_rounded),
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _handleCtrl,
+            decoration: InputDecoration(
+              labelText: isFa ? 'نام کاربری (@username)' : 'Username (@handle)',
+              prefixIcon: const Icon(Icons.alternate_email_rounded),
+            ),
+          ),
+          const SizedBox(height: 12),
+        ],
+        TextField(
+          controller: _emailCtrl,
+          keyboardType: TextInputType.emailAddress,
+          decoration: InputDecoration(
+            labelText: isFa ? 'ایمیل' : 'Email Address',
+            prefixIcon: const Icon(Icons.mail_outline_rounded),
+          ),
+        ),
+        const SizedBox(height: 12),
+        TextField(
+          controller: _passCtrl,
+          obscureText: true,
+          decoration: InputDecoration(
+            labelText: isFa ? 'رمز عبور' : 'Password',
+            prefixIcon: const Icon(Icons.lock_outline_rounded),
+          ),
+        ),
+        if (!_isLogin) ...[
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              Text(isFa ? 'سن (الزام ۱۸+ برای Discover): $_age سال' : 'Age (18+ required for Discover): $_age'),
+              const Spacer(),
+              IconButton(
+                icon: const Icon(Icons.remove_circle_outline),
+                onPressed: _age > 18 ? () => setState(() => _age--) : null,
+              ),
+              IconButton(
+                icon: const Icon(Icons.add_circle_outline),
+                onPressed: _age < 80 ? () => setState(() => _age++) : null,
+              ),
+            ],
+          ),
+        ],
+        if (_error != null) ...[
+          const SizedBox(height: 10),
+          Text(_error!, style: const TextStyle(color: DuoColors.crimson, fontSize: 12.5)),
+        ],
+        const SizedBox(height: 18),
+        FilledButton(
+          onPressed: _submitAuth,
+          child: Text(_isLogin ? (isFa ? 'ادامه و ورود' : 'Continue') : (isFa ? 'ادامه و تایید ایمیل' : 'Continue & Verify Email')),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildVerifyStep(BuildContext context, bool isFa) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Icon(Icons.mark_email_read_outlined, size: 46, color: DuoColors.emerald),
+        const SizedBox(height: 14),
+        Text(
+          isFa ? 'تایید ایمیل و تولید کلیدهای E2EE' : 'Verify Email & Enroll Device Keys',
+          textAlign: TextAlign.center,
+          style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          isFa
+              ? 'کلیدهای X25519 و Ed25519 روی دستگاه شما تولید شدند. کد تایید ایمیل ${_emailCtrl.text} را وارد کنید.'
+              : 'Your X25519 & Ed25519 identity keys were generated locally. Enter the verification code for ${_emailCtrl.text}.',
+          textAlign: TextAlign.center,
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+        const SizedBox(height: 20),
+        TextField(
+          controller: _verifyCtrl,
+          textAlign: TextAlign.center,
+          keyboardType: TextInputType.number,
+          decoration: InputDecoration(
+            hintText: isFa ? 'کد ۶ رقمی (مثلاً 123456)' : '6-digit code (e.g. 123456)',
+          ),
+        ),
+        const SizedBox(height: 18),
+        FilledButton(
+          onPressed: _confirmVerify,
+          child: Text(isFa ? 'تایید و ورود به DUO' : 'Verify & Continue'),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildPairingGate(BuildContext context, bool isFa) {
+    final store = widget.store;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          isFa ? 'اتصال به پارتنر (قفل ۱-به-۱)' : 'Connect Your Partner (1-to-1 Lock)',
+          style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          isFa
+              ? 'کد دعوت امن خود را برای پارتنرتان بفرستید یا کد او را وارد کنید. همچنین می‌توانید به بخش Discover بروید.'
+              : 'Share your QR invite code or enter your partner’s code with bilateral consent — or browse Discover first.',
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+        const SizedBox(height: 18),
+        Center(child: DuoQrMatrix(data: store.inviteCode, size: 152)),
+        const SizedBox(height: 10),
+        Center(
+          child: ActionChip(
+            avatar: const Icon(Icons.copy_rounded, size: 16),
+            label: Text(store.inviteCode, style: const TextStyle(fontWeight: FontWeight.w700, letterSpacing: 1)),
+            onPressed: () {
+              Clipboard.setData(ClipboardData(text: store.inviteCode));
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(content: Text(isFa ? 'کد دعوت کپی شد' : 'Invite code copied')),
+              );
+            },
+          ),
+        ),
+        const SizedBox(height: 18),
+        TextField(
+          controller: _partnerNameCtrl,
+          decoration: InputDecoration(
+            labelText: isFa ? 'نام پارتنر' : 'Partner Display Name',
+            prefixIcon: const Icon(Icons.favorite_border_rounded),
+          ),
+        ),
+        const SizedBox(height: 10),
+        TextField(
+          controller: _partnerCodeCtrl,
+          decoration: InputDecoration(
+            labelText: isFa ? 'کد دعوت پارتنر (اختیاری)' : 'Partner Invite Token (optional)',
+            prefixIcon: const Icon(Icons.qr_code_scanner_rounded),
+          ),
+        ),
+        const SizedBox(height: 8),
+        CheckboxListTile(
+          contentPadding: EdgeInsets.zero,
+          value: _bilateralConsent,
+          onChanged: (v) => setState(() => _bilateralConsent = v ?? false),
+          title: Text(
+            isFa ? 'تایید رضایت دوطرفه و ایجاد فضای خصوصی ۱-به-۱' : 'Confirm bilateral consent for private 1-to-1 space',
+            style: const TextStyle(fontSize: 12.5),
+          ),
+        ),
+        const SizedBox(height: 10),
+        FilledButton(
+          onPressed: _bilateralConsent
+              ? () => store.pairWithPartner(
+                    _partnerNameCtrl.text.trim().isEmpty
+                        ? (isFa ? 'پارتنر من' : 'My Partner')
+                        : _partnerNameCtrl.text.trim(),
+                  )
+              : null,
+          child: Text(isFa ? 'شروع فضای دونفره' : 'Start Private Couple Space'),
+        ),
+        const SizedBox(height: 10),
+        OutlinedButton.icon(
+          onPressed: () => store.notifyListeners(),
+          icon: const Icon(Icons.explore_outlined),
+          label: Text(isFa ? 'فعلاً پارتنر ندارم — ورود به Discover' : 'No partner yet — Explore Discover'),
+        ),
+      ],
+    );
+  }
+}
+
+class PinLockScreen extends StatefulWidget {
+  final DuoStore store;
+  const PinLockScreen({super.key, required this.store});
+
+  @override
+  State<PinLockScreen> createState() => _PinLockScreenState();
+}
+
+class _PinLockScreenState extends State<PinLockScreen> {
+  String _entered = '';
+  bool _wrong = false;
+
+  void _tapDigit(String d) {
+    if (_entered.length >= 4) return;
+    setState(() {
+      _entered += d;
+      _wrong = false;
+    });
+    if (_entered.length == 4) {
+      final ok = widget.store.unlockWithPin(_entered);
+      if (!ok) {
+        setState(() {
+          _wrong = true;
+          _entered = '';
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isFa = widget.store.isFa;
+    return Scaffold(
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 340),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.lock_rounded, size: 42, color: DuoColors.darkAccent),
+              const SizedBox(height: 14),
+              Text(
+                isFa ? 'قفل امنیتی DUO' : 'DUO App Lock',
+                style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                _wrong
+                    ? (isFa ? 'رمز اشتباه است، دوباره تلاش کنید' : 'Incorrect PIN, try again')
+                    : (isFa ? 'پین ۴ رقمی خود را وارد کنید' : 'Enter your 4-digit PIN'),
+                style: TextStyle(color: _wrong ? DuoColors.crimson : null, fontSize: 13),
+              ),
+              const SizedBox(height: 22),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: List.generate(4, (i) {
+                  final filled = i < _entered.length;
+                  return Container(
+                    margin: const EdgeInsets.symmetric(horizontal: 10),
+                    width: 16,
+                    height: 16,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: filled ? DuoColors.darkAccent : Colors.transparent,
+                      border: Border.all(color: DuoColors.darkAccent, width: 1.8),
+                    ),
+                  );
+                }),
+              ),
+              const SizedBox(height: 28),
+              Wrap(
+                spacing: 18,
+                runSpacing: 14,
+                alignment: WrapAlignment.center,
+                children: [
+                  for (final d in ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'])
+                    SizedBox(
+                      width: 68,
+                      height: 68,
+                      child: OutlinedButton(
+                        style: OutlinedButton.styleFrom(shape: const CircleBorder()),
+                        onPressed: () => _tapDigit(d),
+                        child: Text(d, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w600)),
+                      ),
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
