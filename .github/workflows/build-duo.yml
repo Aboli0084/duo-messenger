@@ -55,6 +55,7 @@ jobs:
         working-directory: apps/mobile
         run: |
           flutter create . --platforms=android --project-name duo_mobile --org app.duo.messenger
+          rm -f test/widget_test.dart
           flutter pub get
           flutter analyze --no-fatal-infos --no-fatal-warnings
           flutter build apk --release
@@ -83,6 +84,7 @@ jobs:
         run: |
           flutter config --enable-windows-desktop
           flutter create . --platforms=windows --project-name duo_desktop --org app.duo.messenger
+          Remove-Item -Force -ErrorAction SilentlyContinue test/widget_test.dart
           flutter pub get
           flutter analyze --no-fatal-infos --no-fatal-warnings
           flutter build windows --release
