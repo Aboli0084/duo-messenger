@@ -27,21 +27,4 @@ if gradle_path.exists():
     gradle = gradle.replace("compileSdk = flutter.compileSdkVersion", "compileSdk = 36")
     gradle_path.write_text(gradle, encoding="utf-8")
 
-root_gradle = Path("android/build.gradle.kts")
-if root_gradle.exists():
-    rg = root_gradle.read_text(encoding="utf-8")
-    patch_block = """
-subprojects {
-    afterEvaluate {
-        extensions.findByName("android")?.let { ext ->
-            try {
-                ext.javaClass.getMethod("setCompileSdk", Int::class.javaPrimitiveType).invoke(ext, 36)
-            } catch (_: Exception) {}
-        }
-    }
-}
-"""
-    if "setCompileSdk" not in rg:
-        root_gradle.write_text(rg + patch_block, encoding="utf-8")
-
-print("Patched AndroidManifest.xml permissions, minSdk=23, and compileSdk=36 across subprojects.")
+print("Patched AndroidManifest.xml permissions, minSdk=23, and compileSdk=36 cleanly.")
