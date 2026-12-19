@@ -390,7 +390,7 @@ class _MessengerScreenState extends State<MessengerScreen> {
         ),
         actions: [
           IconButton(
-            tooltip: isFa ? 'جستجوی محلی FTS5' : 'Local FTS5 Search',
+            tooltip: isFa ? 'جستجو در پیام‌ها' : 'Search Messages',
             icon: Icon(_searchOpen ? Icons.close_rounded : Icons.search_rounded),
             onPressed: () => setState(() {
               _searchOpen = !_searchOpen;
@@ -446,7 +446,7 @@ class _MessengerScreenState extends State<MessengerScreen> {
                     onChanged: (v) => setState(() => _searchQuery = v),
                     decoration: InputDecoration(
                       prefixIcon: const Icon(Icons.search_rounded),
-                      hintText: isFa ? 'جستجو در پیام‌ها و فایل‌های محلی (FTS5)...' : 'Search local encrypted messages & files...',
+                      hintText: isFa ? 'جستجو در پیام‌ها و فایل‌ها...' : 'Search messages & files...',
                     ),
                   ),
                 ),
@@ -727,7 +727,7 @@ class _MessengerScreenState extends State<MessengerScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(msg.fileName ?? 'encrypted_file.bin', style: const TextStyle(fontWeight: FontWeight.w600)),
-                Text('$mb MB • R2 Encrypted', style: const TextStyle(fontSize: 11, color: DuoColors.darkInkMuted)),
+                Text('$mb MB • ${isFa ? 'رمزنگاری‌شده' : 'Encrypted'}', style: const TextStyle(fontSize: 11, color: DuoColors.darkInkMuted)),
               ],
             ),
           ),
@@ -976,7 +976,7 @@ class _MessengerScreenState extends State<MessengerScreen> {
             children: [
               ListTile(
                 leading: const Icon(Icons.insert_drive_file_outlined, color: DuoColors.indigo),
-                title: Text(isFa ? 'ارسال فایل رمزنگاری‌شده (تا ۱۰۰ مگابایت)' : 'Encrypted File (Chunked R2 <= 100 MB)'),
+                title: Text(isFa ? 'ارسال فایل رمزنگاری‌شده (تا ۱۰۰ مگابایت)' : 'Encrypted File (up to 100 MB)'),
                 onTap: () {
                   Navigator.pop(ctx);
                   widget.store.sendMessage(

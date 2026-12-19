@@ -96,42 +96,6 @@ class _SettingsHubScreenState extends State<SettingsHubScreen> {
     );
   }
 
-  void _openCloudConfigDialog() {
-    final workerCtrl = TextEditingController(text: widget.store.workerBaseUrl);
-    final fbCtrl = TextEditingController(text: widget.store.firebaseProjectId);
-    final isFa = widget.store.isFa;
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(isFa ? 'تنظیمات اتصال کلودفلر و فایربیس' : 'Cloudflare & Firebase Endpoints'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: workerCtrl,
-              decoration: const InputDecoration(labelText: 'Cloudflare Worker URL (https://...)'),
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: fbCtrl,
-              decoration: const InputDecoration(labelText: 'Firebase Project ID'),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: Text(isFa ? 'انصراف' : 'Cancel')),
-          FilledButton(
-            onPressed: () {
-              widget.store.updateCloudConfig(workerUrl: workerCtrl.text, fbProjectId: fbCtrl.text);
-              Navigator.pop(ctx);
-            },
-            child: Text(isFa ? 'ذخیره' : 'Save'),
-          ),
-        ],
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final store = widget.store;
@@ -249,38 +213,23 @@ class _SettingsHubScreenState extends State<SettingsHubScreen> {
                       ? (isFa ? 'دسکتاپ مستقل متصل با کلید جداگانه' : 'Independent desktop paired')
                       : (isFa ? 'دسکتاپ لغو دسترسی شده' : 'Desktop revoked')),
                   trailing: TextButton(
-                    onPressed: () {
-                      store.desktopPaired = !store.desktopPaired;
-                      store.notifyListeners();
-                    },
+                    onPressed: store.toggleDesktopPaired,
                     child: Text(store.desktopPaired ? (isFa ? 'لغو دسکتاپ' : 'Revoke') : (isFa ? 'اتصال مجدد' : 'Re-pair')),
                   ),
                 ),
                 const Divider(height: 1),
                 ListTile(
                   leading: const Icon(Icons.cloud_done_outlined),
-                  title: Text(isFa ? 'بکاپ رمزنگاری‌شده (Argon2id)' : 'Encrypted Backup (Argon2id)'),
+                  title: Text(isFa ? 'بکاپ رمزنگاری‌شده امن' : 'Encrypted Backup'),
                   subtitle: Text(store.lastBackupHash.isEmpty
                       ? (isFa ? 'هنوز بکاپ گرفته نشده' : 'No verified checkpoint yet')
-                      : 'SHA-256: ${store.lastBackupHash.substring(0, 16)}...'),
+                      : (isFa ? 'آخرین بکاپ تاییدشده ذخیره شد' : 'Latest verified backup ready')),
                   trailing: _backingUp
                       ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
                       : FilledButton.tonal(
                           onPressed: _openBackupDialog,
                           child: Text(isFa ? 'بکاپ الان' : 'Backup Now'),
                         ),
-                ),
-                const Divider(height: 1),
-                ListTile(
-                  leading: const Icon(Icons.dns_outlined),
-                  title: Text(isFa ? 'اتصال سرور Cloudflare / Firebase' : 'Cloudflare / Firebase Backend'),
-                  subtitle: Text(store.workerBaseUrl.isEmpty
-                      ? (isFa ? 'حالت محلی — کلیدهای ابری وارد نشده' : 'Local mode — endpoints not configured')
-                      : store.workerBaseUrl),
-                  trailing: TextButton(
-                    onPressed: _openCloudConfigDialog,
-                    child: Text(isFa ? 'تنظیم' : 'Edit'),
-                  ),
                 ),
               ],
             ),

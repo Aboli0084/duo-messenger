@@ -58,7 +58,9 @@ jobs:
           rm -f test/widget_test.dart
           flutter pub get
           flutter analyze --no-fatal-infos --no-fatal-warnings
-          flutter build apk --release
+          flutter build apk --release \
+            --dart-define=DUO_API_URL="${{ secrets.DUO_API_URL }}" \
+            --dart-define=DUO_FIREBASE_PROJECT="${{ secrets.DUO_FIREBASE_PROJECT }}"
 
       - name: Upload Android APK Artifact
         uses: actions/upload-artifact@v4
@@ -87,7 +89,9 @@ jobs:
           Remove-Item -Force -ErrorAction SilentlyContinue test/widget_test.dart
           flutter pub get
           flutter analyze --no-fatal-infos --no-fatal-warnings
-          flutter build windows --release
+          flutter build windows --release `
+            --dart-define=DUO_API_URL="${{ secrets.DUO_API_URL }}" `
+            --dart-define=DUO_FIREBASE_PROJECT="${{ secrets.DUO_FIREBASE_PROJECT }}"
 
       - name: Upload Windows Desktop Release Artifact
         uses: actions/upload-artifact@v4

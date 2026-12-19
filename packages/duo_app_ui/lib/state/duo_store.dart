@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 import 'package:crypto_core/crypto_core.dart';
 import 'package:flutter/material.dart';
 import 'package:localization/localization.dart';
@@ -375,9 +376,9 @@ class DuoStore extends ChangeNotifier {
   int? disappearingSeconds; // null = off
   String chatDraft = '';
 
-  // Cloud Backend Config (Operator / User configurable)
-  String workerBaseUrl = '';
-  String firebaseProjectId = '';
+  // Build-time backend configuration (injected via --dart-define; never exposed in user UI)
+  final String workerBaseUrl = const String.fromEnvironment('DUO_API_URL', defaultValue: '');
+  final String firebaseProjectId = const String.fromEnvironment('DUO_FIREBASE_PROJECT', defaultValue: '');
   String lastBackupHash = '';
   DateTime? lastBackupAt;
 
@@ -438,8 +439,6 @@ class DuoStore extends ChangeNotifier {
         hasActivePartner = raw['hasActivePartner'] as bool? ?? false;
         partnerDisplayName = raw['partnerDisplayName'] as String? ?? '';
         chatDraft = raw['chatDraft'] as String? ?? '';
-        workerBaseUrl = raw['workerBaseUrl'] as String? ?? '';
-        firebaseProjectId = raw['firebaseProjectId'] as String? ?? '';
         lastBackupHash = raw['lastBackupHash'] as String? ?? '';
         if (raw['lastBackupAt'] != null) {
           lastBackupAt = DateTime.fromMillisecondsSinceEpoch(raw['lastBackupAt'] as int);
@@ -503,8 +502,6 @@ class DuoStore extends ChangeNotifier {
         'hasActivePartner': hasActivePartner,
         'partnerDisplayName': partnerDisplayName,
         'chatDraft': chatDraft,
-        'workerBaseUrl': workerBaseUrl,
-        'firebaseProjectId': firebaseProjectId,
         'lastBackupHash': lastBackupHash,
         'lastBackupAt': lastBackupAt?.millisecondsSinceEpoch,
         'messages': messages.map((e) => e.toJson()).toList(),
@@ -848,14 +845,31 @@ class DuoStore extends ChangeNotifier {
     }
   }
 
+  void enterDiscoverMode() {
+    hasActivePartner = false;
+    notifyListeners();
+  }
+
+  void toggleDiscoverHidden() {
+    discoverProfileHidden = !discoverProfileHidden;
+    _persist();
+    notifyListeners();
+  }
+
+  void toggleDesktopPaired() {
+    desktopPaired = !desktopPaired;
+    _persist();
+    notifyListeners();
+  }
+
   // --- Encrypted Backup (Real Argon2id + XChaCha20-Poly1305) ---
   Future<String> createEncryptedBackup(String recoverySecret) async {
-    final snapshot = utf8.encode(jsonEncode({
+    final snapshot = Uint8List.fromList(utf8.encode(jsonEncode({
       'messages': messages.map((e) => e.toJson()).toList(),
       'memories': memories.map((e) => e.toJson()).toList(),
       'timeline': timeline.map((e) => e.toJson()).toList(),
       'letters': letters.map((e) => e.toJson()).toList(),
-    }));
+    })));
     final blob = await crypto.encryptBackup(
       snapshotBytes: snapshot,
       recoverySecret: recoverySecret,
@@ -865,12 +879,5 @@ class DuoStore extends ChangeNotifier {
     await _persist();
     notifyListeners();
     return blob.sha256Manifest;
-  }
-
-  void updateCloudConfig({required String workerUrl, required String fbProjectId}) {
-    workerBaseUrl = workerUrl.trim();
-    firebaseProjectId = fbProjectId.trim();
-    _persist();
-    notifyListeners();
   }
 }

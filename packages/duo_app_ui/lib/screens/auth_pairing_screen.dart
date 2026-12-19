@@ -372,7 +372,7 @@ class _AuthOnboardingScreenState extends State<AuthOnboardingScreen> {
         ),
         const SizedBox(height: 10),
         OutlinedButton.icon(
-          onPressed: () => store.notifyListeners(),
+          onPressed: store.enterDiscoverMode,
           icon: const Icon(Icons.explore_outlined),
           label: Text(isFa ? 'فعلاً پارتنر ندارم — ورود به Discover' : 'No partner yet — Explore Discover'),
         ),

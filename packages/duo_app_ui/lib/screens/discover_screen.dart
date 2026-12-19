@@ -175,10 +175,7 @@ class _DiscoverHubScreenState extends State<DiscoverHubScreen> with SingleTicker
           IconButton(
             tooltip: isFa ? 'مخفی‌سازی پروفایل من' : 'Hide My Profile',
             icon: Icon(store.discoverProfileHidden ? Icons.visibility_off_rounded : Icons.visibility_rounded),
-            onPressed: () {
-              store.discoverProfileHidden = !store.discoverProfileHidden;
-              store.notifyListeners();
-            },
+            onPressed: store.toggleDiscoverHidden,
           ),
         ],
         bottom: TabBar(
