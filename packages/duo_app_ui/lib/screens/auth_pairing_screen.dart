@@ -24,9 +24,12 @@ class _AuthOnboardingScreenState extends State<AuthOnboardingScreen> {
   final _partnerNameCtrl = TextEditingController();
   final _partnerCodeCtrl = TextEditingController();
   int _age = 24;
+  String _gender = 'male';
+  String _lookingFor = 'female';
   bool _bilateralConsent = false;
   bool _loading = false;
   String? _pendingIdToken;
+  String? _pendingUid;
   String? _error;
   String? _info;
 
@@ -79,15 +82,19 @@ class _AuthOnboardingScreenState extends State<AuthOnboardingScreen> {
     }
 
     _pendingIdToken = res.idToken;
+    _pendingUid = res.localId;
     store.activeIdToken = res.idToken;
 
     if (res.emailVerified) {
       setState(() => _loading = false);
       store.completeSignIn(
+        uid: res.localId,
         name: _nameCtrl.text.trim().isEmpty ? email.split('@').first : _nameCtrl.text.trim(),
         email: email,
         handle: _handleCtrl.text.trim().isEmpty ? email.split('@').first : _handleCtrl.text.trim(),
         age: _age,
+        gender: _gender,
+        lookingFor: _lookingFor,
       );
       setState(() => _step = 2);
       return;
@@ -129,10 +136,13 @@ class _AuthOnboardingScreenState extends State<AuthOnboardingScreen> {
     }
 
     store.completeSignIn(
+      uid: _pendingUid,
       name: _nameCtrl.text.trim().isEmpty ? _emailCtrl.text.trim().split('@').first : _nameCtrl.text.trim(),
       email: _emailCtrl.text.trim(),
       handle: _handleCtrl.text.trim().isEmpty ? _emailCtrl.text.trim().split('@').first : _handleCtrl.text.trim(),
       age: _age,
+      gender: _gender,
+      lookingFor: _lookingFor,
     );
     setState(() => _step = 2);
   }
@@ -348,9 +358,30 @@ class _AuthOnboardingScreenState extends State<AuthOnboardingScreen> {
         ),
         if (!_isLogin) ...[
           const SizedBox(height: 14),
+          Text(isFa ? 'جنسیت شما' : 'Your Gender', style: const TextStyle(fontSize: 12, color: DuoColors.darkInkMuted)),
+          const SizedBox(height: 6),
+          DuoPillSwitch(
+            labels: [isFa ? 'آقا (مرد)' : 'Male', isFa ? 'خانم (زن)' : 'Female'],
+            selectedIndex: _gender == 'male' ? 0 : 1,
+            onChanged: (idx) => setState(() {
+              _gender = idx == 0 ? 'male' : 'female';
+              _lookingFor = idx == 0 ? 'female' : 'male';
+            }),
+          ),
+          const SizedBox(height: 12),
+          Text(isFa ? 'تمایل به آشنایی با' : 'Interested In', style: const TextStyle(fontSize: 12, color: DuoColors.darkInkMuted)),
+          const SizedBox(height: 6),
+          DuoPillSwitch(
+            labels: [isFa ? 'خانم' : 'Women', isFa ? 'آقا' : 'Men', isFa ? 'همه' : 'All'],
+            selectedIndex: _lookingFor == 'female' ? 0 : (_lookingFor == 'male' ? 1 : 2),
+            onChanged: (idx) => setState(() {
+              _lookingFor = idx == 0 ? 'female' : (idx == 1 ? 'male' : 'any');
+            }),
+          ),
+          const SizedBox(height: 12),
           Row(
             children: [
-              Text(isFa ? 'سن (الزام ۱۸+ برای Discover): $_age سال' : 'Age (18+ required for Discover): $_age'),
+              Text(isFa ? 'سن (الزام ۱۸+): $_age سال' : 'Age (18+): $_age'),
               const Spacer(),
               IconButton(
                 icon: const Icon(Icons.remove_circle_outline),

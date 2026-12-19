@@ -14,6 +14,12 @@ class SettingsHubScreen extends StatefulWidget {
 class _SettingsHubScreenState extends State<SettingsHubScreen> {
   bool _backingUp = false;
 
+  void _openEditProfileScreen() {
+    Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => _EditProfileScreen(store: widget.store)),
+    );
+  }
+
   void _openPinDialog() {
     final ctrl = TextEditingController();
     final isFa = widget.store.isFa;
@@ -51,15 +57,15 @@ class _SettingsHubScreenState extends State<SettingsHubScreen> {
     showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text(isFa ? 'بکاپ رمزنگاری‌شده (Argon2id)' : 'Encrypted Backup (Argon2id)'),
+        title: Text(isFa ? 'بکاپ رمزنگاری‌شده امن' : 'Encrypted Backup'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
               isFa
-                  ? 'رمز بازیابی مستقل خود را وارد کنید. این رمز هرگز به سرور ارسال نمی‌شود و کلید رمزنگاری روی دستگاه با Argon2id تولید می‌گردد.'
-                  : 'Enter your independent recovery secret. It never leaves your device; key derivation uses Argon2id + XChaCha20-Poly1305.',
+                  ? 'رمز بازیابی مستقل خود را وارد کنید. این رمز هرگز از دستگاه خارج نمی‌شود.'
+                  : 'Enter your independent recovery secret. It never leaves your device.',
               style: const TextStyle(fontSize: 12.5),
             ),
             const SizedBox(height: 12),
@@ -77,15 +83,11 @@ class _SettingsHubScreenState extends State<SettingsHubScreen> {
               if (secretCtrl.text.length < 6) return;
               Navigator.pop(ctx);
               setState(() => _backingUp = true);
-              final hash = await widget.store.createEncryptedBackup(secretCtrl.text);
+              await widget.store.createEncryptedBackup(secretCtrl.text);
               if (mounted) {
                 setState(() => _backingUp = false);
                 ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text(isFa
-                        ? 'بکاپ رمزنگاری و تایید شد (SHA-256: ${hash.substring(0, 12)}...)'
-                        : 'Backup encrypted & verified (SHA-256: ${hash.substring(0, 12)}...)'),
-                  ),
+                  SnackBar(content: Text(isFa ? 'بکاپ رمزنگاری و تایید شد' : 'Encrypted backup verified')),
                 );
               }
             },
@@ -96,48 +98,125 @@ class _SettingsHubScreenState extends State<SettingsHubScreen> {
     );
   }
 
+  String _genderText(String g, bool isFa) {
+    if (g == 'male') return isFa ? 'آقا' : 'Man';
+    if (g == 'female') return isFa ? 'خانم' : 'Woman';
+    return isFa ? 'همه' : 'All';
+  }
+
   @override
   Widget build(BuildContext context) {
     final store = widget.store;
     final isFa = store.isFa;
 
     return Scaffold(
-      appBar: AppBar(title: Text(DuoStrings.t('nav_settings', store.locale))),
+      appBar: AppBar(
+        title: Text(isFa ? 'پروفایل و تنظیمات' : 'Profile & Settings', style: const TextStyle(fontWeight: FontWeight.w800)),
+        actions: [
+          TextButton.icon(
+            onPressed: _openEditProfileScreen,
+            icon: const Icon(Icons.edit_outlined, size: 17),
+            label: Text(isFa ? 'ویرایش پروفایل' : 'Edit Profile'),
+          ),
+        ],
+      ),
       body: ListView(
-        padding: const EdgeInsets.all(18),
+        padding: const EdgeInsets.fromLTRB(18, 8, 18, 32),
         children: [
-          // Profile Summary Card
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(18),
-              child: Row(
-                children: [
-                  DuoAvatar(name: store.userDisplayName.isEmpty ? 'D' : store.userDisplayName, size: 54),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          store.userDisplayName.isEmpty ? 'DUO User' : store.userDisplayName,
-                          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-                        ),
-                        Text(
-                          '@${store.userHandle} • ${store.userEmail}',
-                          style: const TextStyle(fontSize: 12, color: DuoColors.darkInkMuted),
-                        ),
-                      ],
+          // Rich Instagram/Telegram-grade User Profile Hero Card
+          Container(
+            padding: const EdgeInsets.all(22),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(26),
+              gradient: const LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [Color(0xFF1D1824), Color(0xFF111116)],
+              ),
+              border: Border.all(color: Colors.white.withValues(alpha: 0.1)),
+            ),
+            child: Column(
+              children: [
+                DuoAvatar(
+                  name: store.userDisplayName.isEmpty ? 'D' : store.userDisplayName,
+                  size: 76,
+                  showOnlineDot: true,
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  store.userDisplayName.isEmpty ? 'DUO Member' : store.userDisplayName,
+                  style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w800),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  '@${store.userHandle.isEmpty ? 'duo_user' : store.userHandle} • ${store.userEmail}',
+                  style: const TextStyle(color: Colors.white60, fontSize: 12.5),
+                ),
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  alignment: WrapAlignment.center,
+                  children: [
+                    _profileChip(
+                      icon: store.userGender == 'male' ? Icons.male_rounded : Icons.female_rounded,
+                      label: '${_genderText(store.userGender, isFa)} • ${store.userAge} ${isFa ? 'سال' : 'y'}',
                     ),
-                  ),
-                  OutlinedButton(
-                    onPressed: store.signOut,
-                    child: Text(isFa ? 'خروج' : 'Sign Out'),
+                    _profileChip(
+                      icon: Icons.favorite_border_rounded,
+                      label: '${isFa ? 'تمایل به:' : 'Seeking:'} ${_genderText(store.lookingForGender, isFa)}',
+                    ),
+                    if (store.userCity.isNotEmpty)
+                      _profileChip(icon: Icons.location_on_outlined, label: store.userCity),
+                  ],
+                ),
+                if (store.userBio.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  Text(
+                    store.userBio,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(color: Colors.white70, fontSize: 13, height: 1.5),
                   ),
                 ],
-              ),
+                if (store.userInterests.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    alignment: WrapAlignment.center,
+                    children: store.userInterests
+                        .map((tag) => Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                              decoration: BoxDecoration(
+                                color: DuoColors.darkAccent.withValues(alpha: 0.16),
+                                borderRadius: BorderRadius.circular(99),
+                              ),
+                              child: Text(tag, style: const TextStyle(color: DuoColors.darkAccent, fontSize: 11.5)),
+                            ))
+                        .toList(),
+                  ),
+                ],
+                const SizedBox(height: 16),
+                Row(
+                  children: [
+                    Expanded(
+                      child: DuoGradientButton(
+                        label: isFa ? 'تکمیل و ویرایش اطلاعات پروفایل' : 'Edit Profile Details',
+                        icon: Icons.person_outline_rounded,
+                        onPressed: _openEditProfileScreen,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    OutlinedButton(
+                      onPressed: store.signOut,
+                      child: Text(isFa ? 'خروج' : 'Sign Out'),
+                    ),
+                  ],
+                ),
+              ],
             ),
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 16),
 
           // Appearance, Language & Calendar
           Card(
@@ -176,8 +255,8 @@ class _SettingsHubScreenState extends State<SettingsHubScreen> {
                     value: store.themeMode,
                     underline: const SizedBox.shrink(),
                     items: [
-                      DropdownMenuItem(value: ThemeMode.dark, child: Text(isFa ? 'تیره (Obsidian)' : 'Dark')),
-                      DropdownMenuItem(value: ThemeMode.light, child: Text(isFa ? 'روشن (Warm)' : 'Light')),
+                      DropdownMenuItem(value: ThemeMode.dark, child: Text(isFa ? 'تیره (OLED)' : 'Dark')),
+                      DropdownMenuItem(value: ThemeMode.light, child: Text(isFa ? 'روشن' : 'Light')),
                       DropdownMenuItem(value: ThemeMode.system, child: Text(isFa ? 'سیستم' : 'System')),
                     ],
                     onChanged: (v) {
@@ -190,28 +269,21 @@ class _SettingsHubScreenState extends State<SettingsHubScreen> {
           ),
           const SizedBox(height: 14),
 
-          // Security, Devices, Backup & Cloud Backend
+          // Security, Devices & Backup
           Card(
             child: Column(
               children: [
                 ListTile(
                   leading: const Icon(Icons.pin_outlined),
                   title: Text(isFa ? 'قفل پین امنیتی برنامه' : 'App Lock PIN'),
-                  subtitle: Text(store.appPin != null
-                      ? (isFa ? 'فعال (۴ رقمی)' : 'Enabled (4-digit PIN)')
-                      : (isFa ? 'غیرفعال' : 'Disabled')),
-                  trailing: TextButton(
-                    onPressed: _openPinDialog,
-                    child: Text(isFa ? 'تنظیم' : 'Configure'),
-                  ),
+                  subtitle: Text(store.appPin != null ? (isFa ? 'فعال (۴ رقمی)' : 'Enabled') : (isFa ? 'غیرفعال' : 'Disabled')),
+                  trailing: TextButton(onPressed: _openPinDialog, child: Text(isFa ? 'تنظیم' : 'Configure')),
                 ),
                 const Divider(height: 1),
                 ListTile(
                   leading: const Icon(Icons.devices_rounded),
-                  title: Text(isFa ? 'دستگاه‌های مجاز (۱ گوشی + ۱ دسکتاپ)' : 'Authorized Devices (1 Phone + 1 Desktop)'),
-                  subtitle: Text(store.desktopPaired
-                      ? (isFa ? 'دسکتاپ مستقل متصل با کلید جداگانه' : 'Independent desktop paired')
-                      : (isFa ? 'دسکتاپ لغو دسترسی شده' : 'Desktop revoked')),
+                  title: Text(isFa ? 'دستگاه‌های مجاز (۱ گوشی + ۱ دسکتاپ)' : 'Authorized Devices'),
+                  subtitle: Text(store.desktopPaired ? (isFa ? 'دسکتاپ متصل' : 'Desktop paired') : (isFa ? 'دسکتاپ لغو شده' : 'Desktop revoked')),
                   trailing: TextButton(
                     onPressed: store.toggleDesktopPaired,
                     child: Text(store.desktopPaired ? (isFa ? 'لغو دسکتاپ' : 'Revoke') : (isFa ? 'اتصال مجدد' : 'Re-pair')),
@@ -226,10 +298,7 @@ class _SettingsHubScreenState extends State<SettingsHubScreen> {
                       : (isFa ? 'آخرین بکاپ تاییدشده ذخیره شد' : 'Latest verified backup ready')),
                   trailing: _backingUp
                       ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
-                      : FilledButton.tonal(
-                          onPressed: _openBackupDialog,
-                          child: Text(isFa ? 'بکاپ الان' : 'Backup Now'),
-                        ),
+                      : FilledButton.tonal(onPressed: _openBackupDialog, child: Text(isFa ? 'بکاپ الان' : 'Backup Now')),
                 ),
               ],
             ),
@@ -249,8 +318,8 @@ class _SettingsHubScreenState extends State<SettingsHubScreen> {
                   builder: (ctx) => AlertDialog(
                     title: Text(DuoStrings.t('unpair_action', store.locale)),
                     content: Text(isFa
-                        ? 'با قطع ارتباط، تمام پیام‌ها، خاطرات و داده‌های مشترک فوری پاک می‌شوند و دسترسی به Discover دوباره باز می‌شود.'
-                        : 'Disconnecting immediately revokes shared access, erases local shared data, and re-enables Discover.'),
+                        ? 'با قطع ارتباط، دسترسی مشترک لغو و داده‌های مشترک پاک می‌شوند.'
+                        : 'Disconnecting immediately revokes shared access and erases local shared data.'),
                     actions: [
                       TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(isFa ? 'انصراف' : 'Cancel')),
                       FilledButton(
@@ -267,6 +336,172 @@ class _SettingsHubScreenState extends State<SettingsHubScreen> {
               label: Text(DuoStrings.t('unpair_action', store.locale)),
             ),
           ],
+        ],
+      ),
+    );
+  }
+
+  Widget _profileChip({required IconData icon, required String label}) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(99),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 14, color: DuoColors.darkAccent),
+          const SizedBox(width: 5),
+          Text(label, style: const TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.w600)),
+        ],
+      ),
+    );
+  }
+}
+
+/// Dedicated Full Profile & Details Editor (syncs live to Firestore public_profiles).
+class _EditProfileScreen extends StatefulWidget {
+  final DuoStore store;
+  const _EditProfileScreen({required this.store});
+
+  @override
+  State<_EditProfileScreen> createState() => _EditProfileScreenState();
+}
+
+class _EditProfileScreenState extends State<_EditProfileScreen> {
+  late final TextEditingController _nameCtrl;
+  late final TextEditingController _handleCtrl;
+  late final TextEditingController _cityCtrl;
+  late final TextEditingController _bioCtrl;
+  late String _gender;
+  late String _lookingFor;
+  late int _age;
+  late Set<String> _interests;
+  bool _saving = false;
+
+  static const _faTags = ['سینما', 'موسیقی', 'سفر', 'عکاسی', 'کتاب', 'کافه', 'ورزش', 'طراحی', 'آشپزی', 'طبیعت'];
+  static const _enTags = ['Cinema', 'Music', 'Travel', 'Photography', 'Books', 'Coffee', 'Fitness', 'Design', 'Cooking', 'Nature'];
+
+  @override
+  void initState() {
+    super.initState();
+    final s = widget.store;
+    _nameCtrl = TextEditingController(text: s.userDisplayName);
+    _handleCtrl = TextEditingController(text: s.userHandle);
+    _cityCtrl = TextEditingController(text: s.userCity);
+    _bioCtrl = TextEditingController(text: s.userBio);
+    _gender = s.userGender;
+    _lookingFor = s.lookingForGender;
+    _age = s.userAge;
+    _interests = Set<String>.from(s.userInterests);
+  }
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _handleCtrl.dispose();
+    _cityCtrl.dispose();
+    _bioCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    setState(() => _saving = true);
+    await widget.store.updateUserProfile(
+      displayName: _nameCtrl.text,
+      handle: _handleCtrl.text,
+      gender: _gender,
+      lookingFor: _lookingFor,
+      age: _age,
+      city: _cityCtrl.text,
+      bio: _bioCtrl.text,
+      interests: _interests.toList(),
+      languages: widget.store.isFa ? ['فارسی', 'English'] : ['English', 'Persian'],
+    );
+    if (mounted) {
+      setState(() => _saving = false);
+      Navigator.pop(context);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isFa = widget.store.isFa;
+    final tags = isFa ? _faTags : _enTags;
+
+    return Scaffold(
+      appBar: AppBar(title: Text(isFa ? 'ویرایش جزئیات پروفایل' : 'Edit Profile Details')),
+      body: ListView(
+        padding: const EdgeInsets.all(20),
+        children: [
+          TextField(
+            controller: _nameCtrl,
+            decoration: InputDecoration(labelText: isFa ? 'نام نمایشی' : 'Display Name'),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _handleCtrl,
+            decoration: InputDecoration(labelText: isFa ? 'نام کاربری (@username)' : 'Username'),
+          ),
+          const SizedBox(height: 16),
+          Text(isFa ? 'جنسیت شما' : 'Your Gender', style: const TextStyle(fontSize: 12.5, color: DuoColors.darkInkMuted)),
+          const SizedBox(height: 6),
+          DuoPillSwitch(
+            labels: [isFa ? 'آقا (مرد)' : 'Man', isFa ? 'خانم (زن)' : 'Woman'],
+            selectedIndex: _gender == 'male' ? 0 : 1,
+            onChanged: (i) => setState(() => _gender = i == 0 ? 'male' : 'female'),
+          ),
+          const SizedBox(height: 14),
+          Text(isFa ? 'تمایل به ارتباط با' : 'Looking For', style: const TextStyle(fontSize: 12.5, color: DuoColors.darkInkMuted)),
+          const SizedBox(height: 6),
+          DuoPillSwitch(
+            labels: [isFa ? 'خانم‌ها' : 'Women', isFa ? 'آقایان' : 'Men', isFa ? 'همه' : 'All'],
+            selectedIndex: _lookingFor == 'female' ? 0 : (_lookingFor == 'male' ? 1 : 2),
+            onChanged: (i) => setState(() => _lookingFor = i == 0 ? 'female' : (i == 1 ? 'male' : 'any')),
+          ),
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              Text(isFa ? 'سن: $_age سال' : 'Age: $_age'),
+              const Spacer(),
+              IconButton(icon: const Icon(Icons.remove_circle_outline), onPressed: _age > 18 ? () => setState(() => _age--) : null),
+              IconButton(icon: const Icon(Icons.add_circle_outline), onPressed: _age < 80 ? () => setState(() => _age++) : null),
+            ],
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _cityCtrl,
+            decoration: InputDecoration(labelText: isFa ? 'شهر تقریبی (اختیاری)' : 'Approximate City (optional)'),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _bioCtrl,
+            maxLines: 3,
+            decoration: InputDecoration(labelText: isFa ? 'بیوگرافی کوتاه درباره خودتان' : 'Short Bio'),
+          ),
+          const SizedBox(height: 16),
+          Text(isFa ? 'علایق شما' : 'Interests', style: const TextStyle(fontSize: 12.5, color: DuoColors.darkInkMuted)),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: tags
+                .map((t) => FilterChip(
+                      label: Text(t),
+                      selected: _interests.contains(t),
+                      onSelected: (sel) => setState(() => sel ? _interests.add(t) : _interests.remove(t)),
+                    ))
+                .toList(),
+          ),
+          const SizedBox(height: 24),
+          DuoGradientButton(
+            loading: _saving,
+            label: isFa ? 'ذخیره و همگام‌سازی پروفایل' : 'Save & Sync Profile',
+            icon: Icons.check_rounded,
+            onPressed: _save,
+          ),
         ],
       ),
     );

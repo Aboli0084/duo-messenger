@@ -1,33 +1,11 @@
 import 'package:design_system/design_system.dart';
 import 'package:flutter/material.dart';
+import '../services/firestore_discover_service.dart';
 import '../state/duo_store.dart';
 
-class _DiscoverCandidate {
-  final String uid;
-  final String name;
-  final String username;
-  final int age;
-  final String approxCity;
-  final String bio;
-  final List<String> languages;
-  final List<String> interests;
-  final List<Color> palette;
-
-  const _DiscoverCandidate({
-    required this.uid,
-    required this.name,
-    required this.username,
-    required this.age,
-    required this.approxCity,
-    required this.bio,
-    required this.languages,
-    required this.interests,
-    required this.palette,
-  });
-}
-
-/// Tinder-inspired Browse + Search + Requests Discover Module (18+ Single Users Only).
-/// Never exposes email, phone, device IDs, or exact location.
+/// 100% Real Firestore Discover Module (Zero Hardcoded Demo Users).
+/// Supports Gender filtering (Men -> Women, Women -> Men, All), 18+ age range,
+/// Swipeable OLED editorial cards, full Profile Details sheet, Mutual Match & Safety controls.
 class DiscoverHubScreen extends StatefulWidget {
   final DuoStore store;
   const DiscoverHubScreen({super.key, required this.store});
@@ -40,49 +18,17 @@ class _DiscoverHubScreenState extends State<DiscoverHubScreen> with SingleTicker
   late final TabController _tabs;
   double _dragX = 0;
   String _searchQuery = '';
-  RangeValues _ageRange = const RangeValues(18, 40);
-
-  // Sample development catalog for UI verification before live Firestore Discover index is connected.
-  static const List<_DiscoverCandidate> _catalog = [
-    _DiscoverCandidate(
-      uid: 'cand-1',
-      name: 'سارا',
-      username: 'sara_art',
-      age: 25,
-      approxCity: 'تهران (حدودی)',
-      bio: 'علاقه‌مند به عکاسی آنالوگ، کافه‌گردی آرام و فیلم‌های کلاسیک.',
-      languages: ['فارسی', 'English'],
-      interests: ['عکاسی', 'سینما', 'کتاب', 'سفر'],
-      palette: [Color(0xFF4A3548), Color(0xFF1F1926)],
-    ),
-    _DiscoverCandidate(
-      uid: 'cand-2',
-      name: 'آرش',
-      username: 'arash_dev',
-      age: 27,
-      approxCity: 'شیراز (حدودی)',
-      bio: 'طراح محصول، عاشق کوهنوردی، قهوه دمی و موسیقی بی‌کلام.',
-      languages: ['فارسی', 'English'],
-      interests: ['کوهنوردی', 'طراحی', 'موسیقی', 'قهوه'],
-      palette: [Color(0xFF283C4F), Color(0xFF131D28)],
-    ),
-    _DiscoverCandidate(
-      uid: 'cand-3',
-      name: 'نیلوفر',
-      username: 'niloo_arch',
-      age: 24,
-      approxCity: 'اصفهان (حدودی)',
-      bio: 'معمار، عاشق طراحی مینیمال، آشپزی آخر هفته و پیاده‌روی عصر.',
-      languages: ['فارسی'],
-      interests: ['معماری', 'آشپزی', 'هنر', 'پادکست'],
-      palette: [Color(0xFF4F342C), Color(0xFF1E1513)],
-    ),
-  ];
+  RangeValues _ageRange = const RangeValues(18, 45);
+  late String _genderFilter; // 'female' | 'male' | 'any'
 
   @override
   void initState() {
     super.initState();
     _tabs = TabController(length: 3, vsync: this);
+    _genderFilter = widget.store.lookingForGender;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      widget.store.refreshDiscoverProfiles();
+    });
   }
 
   @override
@@ -91,16 +37,28 @@ class _DiscoverHubScreenState extends State<DiscoverHubScreen> with SingleTicker
     super.dispose();
   }
 
-  List<_DiscoverCandidate> get _eligibleBrowse => _catalog
+  String _genderLabel(String g, bool isFa) {
+    if (g == 'male') return isFa ? 'آقا' : 'Man';
+    if (g == 'female') return isFa ? 'خانم' : 'Woman';
+    return isFa ? 'همه' : 'All';
+  }
+
+  List<Color> _paletteFor(RealDiscoverUser u) {
+    if (u.gender == 'female') return const [Color(0xFF422238), Color(0xFF14111B)];
+    return const [Color(0xFF1E2D45), Color(0xFF101521)];
+  }
+
+  List<RealDiscoverUser> get _eligibleBrowse => widget.store.discoverUsers
       .where((c) =>
           !widget.store.blockedUids.contains(c.uid) &&
           !widget.store.passedUids.contains(c.uid) &&
           !widget.store.likedUids.contains(c.uid) &&
+          (_genderFilter == 'any' || c.gender == _genderFilter) &&
           c.age >= _ageRange.start.round() &&
           c.age <= _ageRange.end.round())
       .toList();
 
-  void _likeCandidate(_DiscoverCandidate c) {
+  void _likeCandidate(RealDiscoverUser c) {
     setState(() {
       widget.store.likedUids.add(c.uid);
       _dragX = 0;
@@ -108,30 +66,107 @@ class _DiscoverHubScreenState extends State<DiscoverHubScreen> with SingleTicker
     _showMutualMatchDialog(c);
   }
 
-  void _passCandidate(_DiscoverCandidate c) {
+  void _passCandidate(RealDiscoverUser c) {
     setState(() {
       widget.store.passedUids.add(c.uid);
       _dragX = 0;
     });
   }
 
-  void _showMutualMatchDialog(_DiscoverCandidate c) {
+  void _showFullProfileSheet(RealDiscoverUser c) {
+    final isFa = widget.store.isFa;
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => Container(
+        margin: const EdgeInsets.all(14),
+        padding: const EdgeInsets.all(24),
+        decoration: BoxDecoration(
+          color: Theme.of(context).colorScheme.surface,
+          borderRadius: BorderRadius.circular(28),
+          border: Border.all(color: Theme.of(context).dividerColor),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                DuoAvatar(name: c.displayName, size: 64, gradient: _paletteFor(c)),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('${c.displayName}، ${c.age}',
+                          style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+                      Text('@${c.username} • ${_genderLabel(c.gender, isFa)}',
+                          style: const TextStyle(fontSize: 12.5, color: DuoColors.darkInkMuted)),
+                    ],
+                  ),
+                ),
+                IconButton(icon: const Icon(Icons.close_rounded), onPressed: () => Navigator.pop(ctx)),
+              ],
+            ),
+            const SizedBox(height: 16),
+            if (c.approxCity.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Row(
+                  children: [
+                    const Icon(Icons.location_on_outlined, size: 16, color: DuoColors.darkAccent),
+                    const SizedBox(width: 6),
+                    Text(c.approxCity, style: const TextStyle(fontSize: 13)),
+                  ],
+                ),
+              ),
+            Text(
+              c.bio.isEmpty ? (isFa ? 'بدون بیوگرافی' : 'No bio added yet') : c.bio,
+              style: const TextStyle(fontSize: 14, height: 1.5),
+            ),
+            if (c.interests.isNotEmpty) ...[
+              const SizedBox(height: 14),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: c.interests
+                    .map((i) => Chip(label: Text(i, style: const TextStyle(fontSize: 12))))
+                    .toList(),
+              ),
+            ],
+            const SizedBox(height: 18),
+            DuoGradientButton(
+              label: isFa ? 'ارسال درخواست اتصال مستقیم' : 'Send Direct Connection Request',
+              icon: Icons.favorite_rounded,
+              onPressed: () {
+                Navigator.pop(ctx);
+                _showMutualMatchDialog(c);
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _showMutualMatchDialog(RealDiscoverUser c) {
     final isFa = widget.store.isFa;
     bool bilateralApproved = false;
     showDialog<void>(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDlg) => AlertDialog(
-          title: Text(isFa ? 'تطابق دوطرفه (Mutual Match)' : 'Mutual Match'),
+          title: Text(isFa ? 'تایید اتصال دوطرفه (۱-به-۱)' : 'Bilateral Connection'),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              DuoAvatar(name: c.name, size: 74, gradient: c.palette),
+              DuoAvatar(name: c.displayName, size: 70, gradient: _paletteFor(c)),
               const SizedBox(height: 12),
               Text(
                 isFa
-                    ? 'شما و ${c.name} علاقه‌مندی متقابل دارید. برای ایجاد فضای دونفره ۱-به-۱، تایید نهایی دوطرفه لازم است.'
-                    : 'You and ${c.name} matched! Bilateral final confirmation is required to create your private 1-to-1 space.',
+                    ? 'با تایید نهایی، فضای دونفره رمزنگاری‌شده با ${c.displayName} ایجاد می‌شود و هر دو از Discover خارج می‌شوید.'
+                    : 'Confirming creates your private 1-to-1 encrypted space with ${c.displayName} and exits Discover.',
                 textAlign: TextAlign.center,
               ),
               const SizedBox(height: 10),
@@ -140,22 +175,22 @@ class _DiscoverHubScreenState extends State<DiscoverHubScreen> with SingleTicker
                 value: bilateralApproved,
                 onChanged: (v) => setDlg(() => bilateralApproved = v ?? false),
                 title: Text(
-                  isFa ? 'تایید نهایی اتصال (خروج خودکار از Discover)' : 'Confirm final pairing (exits Discover)',
+                  isFa ? 'تایید نهایی اتصال خصوصی' : 'Confirm private 1-to-1 pairing',
                   style: const TextStyle(fontSize: 12.5),
                 ),
               ),
             ],
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx), child: Text(isFa ? 'فعلاً نه' : 'Not Now')),
+            TextButton(onPressed: () => Navigator.pop(ctx), child: Text(isFa ? 'انصراف' : 'Cancel')),
             FilledButton(
               onPressed: bilateralApproved
                   ? () {
                       Navigator.pop(ctx);
-                      widget.store.pairWithPartner(c.name);
+                      widget.store.pairWithPartner(c.displayName);
                     }
                   : null,
-              child: Text(isFa ? 'تایید و شروع چت خصوصی' : 'Confirm & Start Chat'),
+              child: Text(isFa ? 'تایید و شروع چت' : 'Confirm & Chat'),
             ),
           ],
         ),
@@ -170,8 +205,13 @@ class _DiscoverHubScreenState extends State<DiscoverHubScreen> with SingleTicker
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(isFa ? 'آشنایی (Discover ۱۸+)' : 'Discover (18+ Single)'),
+        title: Text(isFa ? 'آشنایی (Discover)' : 'Discover', style: const TextStyle(fontWeight: FontWeight.w800)),
         actions: [
+          IconButton(
+            tooltip: isFa ? 'به‌روزرسانی کاربران واقعی' : 'Refresh Live Users',
+            icon: const Icon(Icons.refresh_rounded),
+            onPressed: store.refreshDiscoverProfiles,
+          ),
           IconButton(
             tooltip: isFa ? 'مخفی‌سازی پروفایل من' : 'Hide My Profile',
             icon: Icon(store.discoverProfileHidden ? Icons.visibility_off_rounded : Icons.visibility_rounded),
@@ -199,46 +239,83 @@ class _DiscoverHubScreenState extends State<DiscoverHubScreen> with SingleTicker
   }
 
   Widget _buildBrowseDeck(bool isFa) {
+    if (widget.store.loadingDiscover) {
+      return const Center(child: CircularProgressIndicator());
+    }
+
     final deck = _eligibleBrowse;
     if (deck.isEmpty) {
       return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(28),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Icon(Icons.explore_outlined, size: 52, color: DuoColors.darkAccent),
-              const SizedBox(height: 14),
-              Text(
-                isFa ? 'پروفایل جدیدی در این بازه فیلتر نمانده است' : 'No more profiles match your current filters',
-                style: Theme.of(context).textTheme.titleMedium,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 380),
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: DuoGlass(
+              borderRadius: BorderRadius.circular(28),
+              padding: const EdgeInsets.all(26),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const DuoLogo(size: 56),
+                  const SizedBox(height: 16),
+                  Text(
+                    isFa ? 'فعلاً کاربر واقعی جدیدی پیدا نشد' : 'No live profiles match right now',
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    isFa
+                        ? 'فیلتر فعلی: ${_genderLabel(_genderFilter, true)} (${_ageRange.start.round()} تا ${_ageRange.end.round()} سال). تمام کاربران دمو حذف شده‌اند و فقط اکانت‌های واقعی ثبت‌نام‌شده نمایش داده می‌شوند.'
+                        : 'Filter: ${_genderLabel(_genderFilter, false)} (${_ageRange.start.round()}–${_ageRange.end.round()}). Only real registered accounts appear here.',
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(fontSize: 12.5, color: DuoColors.darkInkMuted, height: 1.5),
+                  ),
+                  const SizedBox(height: 16),
+                  DuoPillSwitch(
+                    labels: [isFa ? 'خانم‌ها' : 'Women', isFa ? 'آقایان' : 'Men', isFa ? 'همه' : 'All'],
+                    selectedIndex: _genderFilter == 'female' ? 0 : (_genderFilter == 'male' ? 1 : 2),
+                    onChanged: (idx) => setState(() {
+                      _genderFilter = idx == 0 ? 'female' : (idx == 1 ? 'male' : 'any');
+                    }),
+                  ),
+                  const SizedBox(height: 14),
+                  DuoGradientButton(
+                    label: isFa ? 'بررسی مجدد کاربران واقعی' : 'Refresh Live Profiles',
+                    icon: Icons.refresh_rounded,
+                    onPressed: widget.store.refreshDiscoverProfiles,
+                  ),
+                ],
               ),
-              const SizedBox(height: 12),
-              OutlinedButton(
-                onPressed: () => setState(() {
-                  widget.store.passedUids.clear();
-                  widget.store.likedUids.clear();
-                }),
-                child: Text(isFa ? 'بازنشانی مرور' : 'Reset Browse Deck'),
-              ),
-            ],
+            ),
           ),
         ),
       );
     }
 
     final top = deck.first;
+    final palette = _paletteFor(top);
     final angle = (_dragX / 450).clamp(-0.22, 0.22);
 
     return Center(
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 420),
         child: Padding(
-          padding: const EdgeInsets.all(20),
+          padding: const EdgeInsets.all(18),
           child: Column(
             children: [
+              // Quick Gender Preference Bar
+              DuoPillSwitch(
+                labels: [isFa ? 'خانم‌ها' : 'Women', isFa ? 'آقایان' : 'Men', isFa ? 'همه' : 'All'],
+                selectedIndex: _genderFilter == 'female' ? 0 : (_genderFilter == 'male' ? 1 : 2),
+                onChanged: (idx) => setState(() {
+                  _genderFilter = idx == 0 ? 'female' : (idx == 1 ? 'male' : 'any');
+                }),
+              ),
+              const SizedBox(height: 14),
               Expanded(
                 child: GestureDetector(
+                  onTap: () => _showFullProfileSheet(top),
                   onHorizontalDragUpdate: (d) => setState(() => _dragX += d.delta.dx),
                   onHorizontalDragEnd: (_) {
                     if (_dragX > 100) {
@@ -260,106 +337,35 @@ class _DiscoverHubScreenState extends State<DiscoverHubScreen> with SingleTicker
                           gradient: LinearGradient(
                             begin: Alignment.topLeft,
                             end: Alignment.bottomRight,
-                            colors: top.palette,
+                            colors: palette,
                           ),
                           border: Border.all(color: Colors.white.withValues(alpha: 0.14)),
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withValues(alpha: 0.35),
-                              blurRadius: 28,
-                              offset: const Offset(0, 14),
-                            ),
-                          ],
                         ),
                         padding: const EdgeInsets.all(18),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            // Instagram/Tinder Story-style top indicator bars
-                            Row(
-                              children: List.generate(
-                                3,
-                                (idx) => Expanded(
-                                  child: Container(
-                                    height: 3,
-                                    margin: const EdgeInsets.symmetric(horizontal: 3),
-                                    decoration: BoxDecoration(
-                                      color: idx == 0 ? Colors.white : Colors.white.withValues(alpha: 0.28),
-                                      borderRadius: BorderRadius.circular(99),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                            const SizedBox(height: 12),
                             Row(
                               children: [
                                 Container(
                                   padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
                                   decoration: BoxDecoration(
-                                    color: Colors.black.withValues(alpha: 0.42),
+                                    color: Colors.black.withValues(alpha: 0.45),
                                     borderRadius: BorderRadius.circular(99),
-                                    border: Border.all(color: Colors.white.withValues(alpha: 0.14)),
                                   ),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      const Icon(Icons.near_me_rounded, size: 12, color: Colors.white70),
-                                      const SizedBox(width: 5),
-                                      Text(top.approxCity, style: const TextStyle(color: Colors.white, fontSize: 11.5)),
-                                    ],
+                                  child: Text(
+                                    '${_genderLabel(top.gender, isFa)}${top.approxCity.isNotEmpty ? ' • ${top.approxCity}' : ''}',
+                                    style: const TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.w600),
                                   ),
                                 ),
                                 const Spacer(),
-                                PopupMenuButton<String>(
-                                  icon: const Icon(Icons.more_horiz_rounded, color: Colors.white),
-                                  onSelected: (v) {
-                                    if (v == 'block') {
-                                      setState(() => widget.store.blockedUids.add(top.uid));
-                                    }
-                                    if (v == 'report') {
-                                      ScaffoldMessenger.of(context).showSnackBar(
-                                        SnackBar(content: Text(isFa ? 'گزارش ایمنی ثبت شد' : 'Safety report submitted')),
-                                      );
-                                    }
-                                  },
-                                  itemBuilder: (_) => [
-                                    PopupMenuItem(value: 'report', child: Text(isFa ? 'گزارش پروفایل' : 'Report Profile')),
-                                    PopupMenuItem(
-                                      value: 'block',
-                                      child: Text(isFa ? 'مسدود کردن (Block)' : 'Block User',
-                                          style: const TextStyle(color: DuoColors.crimson)),
-                                    ),
-                                  ],
+                                IconButton(
+                                  icon: const Icon(Icons.info_outline_rounded, color: Colors.white),
+                                  onPressed: () => _showFullProfileSheet(top),
                                 ),
                               ],
                             ),
-                            if (_dragX.abs() > 35) ...[
-                              const SizedBox(height: 16),
-                              Align(
-                                alignment: _dragX > 0 ? Alignment.centerLeft : Alignment.centerRight,
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
-                                  decoration: BoxDecoration(
-                                    border: Border.all(
-                                      color: _dragX > 0 ? DuoColors.emerald : DuoColors.crimson,
-                                      width: 2.5,
-                                    ),
-                                    borderRadius: BorderRadius.circular(12),
-                                  ),
-                                  child: Text(
-                                    _dragX > 0 ? 'LIKE' : 'PASS',
-                                    style: TextStyle(
-                                      color: _dragX > 0 ? DuoColors.emerald : DuoColors.crimson,
-                                      fontWeight: FontWeight.w800,
-                                      fontSize: 18,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ],
                             const Spacer(),
-                            // Frosted Glass Bottom Profile Sheet Overlay (Tinder/Hinge 2026 style)
                             DuoGlass(
                               borderRadius: BorderRadius.circular(22),
                               padding: const EdgeInsets.all(18),
@@ -368,14 +374,14 @@ class _DiscoverHubScreenState extends State<DiscoverHubScreen> with SingleTicker
                                 children: [
                                   Row(
                                     children: [
-                                      DuoAvatar(name: top.name, size: 52, gradient: [DuoColors.darkAccent, top.palette.first]),
+                                      DuoAvatar(name: top.displayName, size: 52, gradient: [DuoColors.darkAccent, palette.first]),
                                       const SizedBox(width: 12),
                                       Expanded(
                                         child: Column(
                                           crossAxisAlignment: CrossAxisAlignment.start,
                                           children: [
                                             Text(
-                                              '${top.name}، ${top.age}',
+                                              '${top.displayName}، ${top.age}',
                                               style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w800),
                                             ),
                                             Text('@${top.username}', style: const TextStyle(color: Colors.white70, fontSize: 12.5)),
@@ -384,23 +390,11 @@ class _DiscoverHubScreenState extends State<DiscoverHubScreen> with SingleTicker
                                       ),
                                     ],
                                   ),
-                                  const SizedBox(height: 10),
-                                  Text(top.bio, style: const TextStyle(color: Colors.white, fontSize: 13.5, height: 1.45)),
-                                  const SizedBox(height: 12),
-                                  Wrap(
-                                    spacing: 6,
-                                    runSpacing: 6,
-                                    children: top.interests
-                                        .map((tag) => Container(
-                                              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 4),
-                                              decoration: BoxDecoration(
-                                                color: Colors.white.withValues(alpha: 0.14),
-                                                borderRadius: BorderRadius.circular(99),
-                                              ),
-                                              child: Text(tag, style: const TextStyle(color: Colors.white, fontSize: 11.5)),
-                                            ))
-                                        .toList(),
-                                  ),
+                                  if (top.bio.isNotEmpty) ...[
+                                    const SizedBox(height: 10),
+                                    Text(top.bio, maxLines: 2, overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(color: Colors.white, fontSize: 13.5, height: 1.45)),
+                                  ],
                                 ],
                               ),
                             ),
@@ -411,34 +405,13 @@ class _DiscoverHubScreenState extends State<DiscoverHubScreen> with SingleTicker
                   ),
                 ),
               ),
-              const SizedBox(height: 18),
-              // Tactile Tinder-style Action Buttons
+              const SizedBox(height: 16),
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                 children: [
-                  _circleAction(
-                    icon: Icons.close_rounded,
-                    color: DuoColors.crimson,
-                    tooltip: 'Pass',
-                    onTap: () => _passCandidate(top),
-                  ),
-                  _circleAction(
-                    icon: Icons.send_rounded,
-                    color: DuoColors.indigo,
-                    tooltip: isFa ? 'درخواست مستقیم' : 'Direct Request',
-                    onTap: () {
-                      setState(() => widget.store.directRequestedUids.add(top.uid));
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(content: Text(isFa ? 'درخواست اتصال مستقیم (اعتبار ۷ روز) ارسال شد' : 'Direct request sent (7d TTL)')),
-                      );
-                    },
-                  ),
-                  _circleAction(
-                    icon: Icons.favorite_rounded,
-                    color: DuoColors.emerald,
-                    tooltip: 'Like',
-                    onTap: () => _likeCandidate(top),
-                  ),
+                  _circleAction(icon: Icons.close_rounded, color: DuoColors.crimson, onTap: () => _passCandidate(top)),
+                  _circleAction(icon: Icons.info_outline_rounded, color: DuoColors.indigo, onTap: () => _showFullProfileSheet(top)),
+                  _circleAction(icon: Icons.favorite_rounded, color: DuoColors.emerald, onTap: () => _likeCandidate(top)),
                 ],
               ),
             ],
@@ -448,90 +421,96 @@ class _DiscoverHubScreenState extends State<DiscoverHubScreen> with SingleTicker
     );
   }
 
-  Widget _circleAction({
-    required IconData icon,
-    required Color color,
-    required String tooltip,
-    required VoidCallback onTap,
-  }) {
-    return Tooltip(
-      message: tooltip,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(99),
-        child: Container(
-          width: 62,
-          height: 62,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            color: color.withValues(alpha: 0.14),
-            border: Border.all(color: color.withValues(alpha: 0.45), width: 1.5),
-          ),
-          child: Icon(icon, color: color, size: 28),
+  Widget _circleAction({required IconData icon, required Color color, required VoidCallback onTap}) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(99),
+      child: Container(
+        width: 60,
+        height: 60,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          color: color.withValues(alpha: 0.14),
+          border: Border.all(color: color.withValues(alpha: 0.45), width: 1.5),
         ),
+        child: Icon(icon, color: color, size: 26),
       ),
     );
   }
 
   Widget _buildSearchTab(bool isFa) {
-    final results = _catalog.where((c) {
+    final results = widget.store.discoverUsers.where((c) {
       if (widget.store.blockedUids.contains(c.uid)) return false;
+      if (_genderFilter != 'any' && c.gender != _genderFilter) return false;
       final q = _searchQuery.toLowerCase();
       final matchesQ = q.isEmpty ||
           c.username.toLowerCase().contains(q) ||
-          c.name.toLowerCase().contains(q) ||
-          c.interests.any((i) => i.toLowerCase().contains(q));
+          c.displayName.toLowerCase().contains(q) ||
+          c.approxCity.toLowerCase().contains(q);
       return matchesQ && c.age >= _ageRange.start.round() && c.age <= _ageRange.end.round();
     }).toList();
 
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(18),
       children: [
         TextField(
           onChanged: (v) => setState(() => _searchQuery = v),
           decoration: InputDecoration(
             prefixIcon: const Icon(Icons.search_rounded),
-            hintText: isFa ? 'جستجو با نام کاربری یا علایق...' : 'Search by username or interests...',
+            hintText: isFa ? 'جستجوی نام کاربری یا شهر...' : 'Search username or city...',
           ),
         ),
         const SizedBox(height: 12),
-        Row(
-          children: [
-            Text(isFa
-                ? 'بازه سنی: ${_ageRange.start.round()} تا ${_ageRange.end.round()} سال'
-                : 'Age Range: ${_ageRange.start.round()}–${_ageRange.end.round()}'),
-          ],
+        DuoPillSwitch(
+          labels: [isFa ? 'خانم‌ها' : 'Women', isFa ? 'آقایان' : 'Men', isFa ? 'همه' : 'All'],
+          selectedIndex: _genderFilter == 'female' ? 0 : (_genderFilter == 'male' ? 1 : 2),
+          onChanged: (idx) => setState(() {
+            _genderFilter = idx == 0 ? 'female' : (idx == 1 ? 'male' : 'any');
+          }),
         ),
+        const SizedBox(height: 10),
         RangeSlider(
           min: 18,
           max: 60,
           values: _ageRange,
           onChanged: (v) => setState(() => _ageRange = v),
         ),
-        const SizedBox(height: 8),
-        for (final c in results)
+        if (results.isEmpty)
           Padding(
-            padding: const EdgeInsets.only(bottom: 10),
-            child: Card(
-              child: ListTile(
-                leading: DuoAvatar(name: c.name, gradient: c.palette),
-                title: Text('${c.name} (${c.age}) • @${c.username}'),
-                subtitle: Text('${c.approxCity} • ${c.interests.join("، ")}'),
-                trailing: FilledButton.tonal(
-                  onPressed: () => _showMutualMatchDialog(c),
-                  child: Text(isFa ? 'درخواست' : 'Connect'),
+            padding: const EdgeInsets.only(top: 32),
+            child: Text(
+              isFa ? 'کاربری با این مشخصات پیدا نشد.' : 'No real users match these filters.',
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: DuoColors.darkInkMuted),
+            ),
+          )
+        else
+          for (final c in results)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Card(
+                child: ListTile(
+                  onTap: () => _showFullProfileSheet(c),
+                  leading: DuoAvatar(name: c.displayName, gradient: _paletteFor(c)),
+                  title: Text('${c.displayName} (${c.age}) • ${_genderLabel(c.gender, isFa)}'),
+                  subtitle: Text('@${c.username}${c.approxCity.isNotEmpty ? ' • ${c.approxCity}' : ''}'),
+                  trailing: FilledButton.tonal(
+                    onPressed: () => _showMutualMatchDialog(c),
+                    child: Text(isFa ? 'اتصال' : 'Connect'),
+                  ),
                 ),
               ),
             ),
-          ),
       ],
     );
   }
 
   Widget _buildRequestsTab(bool isFa) {
-    final sent = _catalog.where((c) => widget.store.directRequestedUids.contains(c.uid)).toList();
+    final sent = widget.store.discoverUsers
+        .where((c) => widget.store.directRequestedUids.contains(c.uid))
+        .toList();
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(18),
       children: [
         if (sent.isEmpty)
           Card(
@@ -539,9 +518,10 @@ class _DiscoverHubScreenState extends State<DiscoverHubScreen> with SingleTicker
               padding: const EdgeInsets.all(24),
               child: Text(
                 isFa
-                    ? 'هنوز درخواست مستقیمی ارسال نشده است. درخواست‌ها پس از ۷ روز منقضی می‌شوند.'
-                    : 'No direct requests sent yet. Pending requests automatically expire after 7 days.',
+                    ? 'درخواست فعالی وجود ندارد. درخواست‌ها پس از ۷ روز به‌صورت خودکار منقضی می‌شوند.'
+                    : 'No pending requests. Requests expire automatically after 7 days.',
                 textAlign: TextAlign.center,
+                style: const TextStyle(color: DuoColors.darkInkMuted),
               ),
             ),
           )
@@ -549,13 +529,9 @@ class _DiscoverHubScreenState extends State<DiscoverHubScreen> with SingleTicker
           for (final c in sent)
             Card(
               child: ListTile(
-                leading: DuoAvatar(name: c.name, gradient: c.palette),
-                title: Text(c.name),
-                subtitle: Text(isFa ? 'در انتظار تایید دوطرفه (اعتبار ۷ روز)' : 'Awaiting bilateral consent (7d TTL)'),
-                trailing: FilledButton(
-                  onPressed: () => widget.store.pairWithPartner(c.name),
-                  child: Text(isFa ? 'تایید اتصال' : 'Approve'),
-                ),
+                leading: DuoAvatar(name: c.displayName, gradient: _paletteFor(c)),
+                title: Text('${c.displayName} • ${_genderLabel(c.gender, isFa)}'),
+                subtitle: Text(isFa ? 'در انتظار تایید دوطرفه' : 'Awaiting bilateral consent'),
               ),
             ),
       ],

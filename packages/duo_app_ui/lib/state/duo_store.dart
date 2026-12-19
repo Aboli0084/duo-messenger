@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:localization/localization.dart';
 import 'package:shared_models/shared_models.dart';
 import '../services/firebase_auth_service.dart';
+import '../services/firestore_discover_service.dart';
 
 class ChatMessageItem {
   final String id;
@@ -361,9 +362,16 @@ class DuoStore extends ChangeNotifier {
   // Auth & Profile
   bool isAuthenticated = false;
   bool emailVerified = false;
+  String userUid = '';
   String userDisplayName = '';
   String userEmail = '';
   String userHandle = '';
+  String userGender = 'male'; // 'male' | 'female'
+  String lookingForGender = 'female'; // 'female' | 'male' | 'any'
+  String userBio = '';
+  String userCity = '';
+  List<String> userInterests = [];
+  List<String> userLanguages = ['فارسی'];
   int userAge = 24;
   String? appPin;
   bool isPinLocked = false;
@@ -396,7 +404,12 @@ class DuoStore extends ChangeNotifier {
   late final FirebaseAuthService authService = FirebaseAuthService(
     apiKey: _envFbKey.isEmpty ? 'AIzaSyD2wgkHpxb9h0C1GmsPrGjppNFov9RmlxE' : _envFbKey,
   );
+  late final FirestoreDiscoverService discoverService = FirestoreDiscoverService(
+    projectId: firebaseProjectId,
+  );
   String? activeIdToken;
+  List<RealDiscoverUser> discoverUsers = [];
+  bool loadingDiscover = false;
   String lastBackupHash = '';
   DateTime? lastBackupAt;
 
@@ -448,9 +461,16 @@ class DuoStore extends ChangeNotifier {
         );
         isAuthenticated = raw['isAuthenticated'] as bool? ?? false;
         emailVerified = raw['emailVerified'] as bool? ?? false;
+        userUid = raw['userUid'] as String? ?? '';
         userDisplayName = raw['userDisplayName'] as String? ?? '';
         userEmail = raw['userEmail'] as String? ?? '';
         userHandle = raw['userHandle'] as String? ?? '';
+        userGender = raw['userGender'] as String? ?? 'male';
+        lookingForGender = raw['lookingForGender'] as String? ?? 'female';
+        userBio = raw['userBio'] as String? ?? '';
+        userCity = raw['userCity'] as String? ?? '';
+        userInterests = (raw['userInterests'] as List<dynamic>? ?? []).cast<String>();
+        userLanguages = (raw['userLanguages'] as List<dynamic>? ?? ['فارسی']).cast<String>();
         userAge = raw['userAge'] as int? ?? 24;
         appPin = raw['appPin'] as String?;
         isPinLocked = appPin != null && appPin!.isNotEmpty;
@@ -512,9 +532,16 @@ class DuoStore extends ChangeNotifier {
         'themeMode': themeMode.name,
         'isAuthenticated': isAuthenticated,
         'emailVerified': emailVerified,
+        'userUid': userUid,
         'userDisplayName': userDisplayName,
         'userEmail': userEmail,
         'userHandle': userHandle,
+        'userGender': userGender,
+        'lookingForGender': lookingForGender,
+        'userBio': userBio,
+        'userCity': userCity,
+        'userInterests': userInterests,
+        'userLanguages': userLanguages,
         'userAge': userAge,
         'appPin': appPin,
         'hasActivePartner': hasActivePartner,
@@ -539,18 +566,90 @@ class DuoStore extends ChangeNotifier {
 
   // --- Auth & Pairing ---
   void completeSignIn({
+    String? uid,
     required String name,
     required String email,
     required String handle,
     required int age,
+    String gender = 'male',
+    String lookingFor = 'female',
+    String city = '',
+    String bio = '',
   }) {
+    if (uid != null && uid.isNotEmpty) userUid = uid;
     userDisplayName = name.trim();
     userEmail = email.trim();
     userHandle = handle.trim().replaceAll('@', '');
     userAge = age;
+    userGender = gender;
+    lookingForGender = lookingFor;
+    if (city.isNotEmpty) userCity = city.trim();
+    if (bio.isNotEmpty) userBio = bio.trim();
     isAuthenticated = true;
     emailVerified = true;
     _persist();
+    syncPublicDiscoverProfile();
+    notifyListeners();
+  }
+
+  Future<void> updateUserProfile({
+    required String displayName,
+    required String handle,
+    required String gender,
+    required String lookingFor,
+    required int age,
+    required String city,
+    required String bio,
+    required List<String> interests,
+    required List<String> languages,
+  }) async {
+    userDisplayName = displayName.trim();
+    userHandle = handle.trim().replaceAll('@', '');
+    userGender = gender;
+    lookingForGender = lookingFor;
+    userAge = age.clamp(18, 90);
+    userCity = city.trim();
+    userBio = bio.trim();
+    userInterests = interests;
+    userLanguages = languages;
+    await _persist();
+    await syncPublicDiscoverProfile();
+    notifyListeners();
+  }
+
+  Future<void> syncPublicDiscoverProfile() async {
+    if (activeIdToken == null || userUid.isEmpty) return;
+    await discoverService.upsertPublicProfile(
+      idToken: activeIdToken!,
+      profile: RealDiscoverUser(
+        uid: userUid,
+        displayName: userDisplayName.isEmpty ? 'DUO Member' : userDisplayName,
+        username: userHandle.isEmpty ? 'duo_user' : userHandle,
+        gender: userGender,
+        lookingFor: lookingForGender,
+        age: userAge,
+        approxCity: userCity,
+        bio: userBio,
+        languages: userLanguages,
+        interests: userInterests,
+        hidden: discoverProfileHidden || hasActivePartner,
+      ),
+    );
+  }
+
+  Future<void> refreshDiscoverProfiles() async {
+    if (activeIdToken == null) {
+      discoverUsers = [];
+      notifyListeners();
+      return;
+    }
+    loadingDiscover = true;
+    notifyListeners();
+    discoverUsers = await discoverService.fetchPublicProfiles(
+      idToken: activeIdToken!,
+      excludeUid: userUid,
+    );
+    loadingDiscover = false;
     notifyListeners();
   }
 
