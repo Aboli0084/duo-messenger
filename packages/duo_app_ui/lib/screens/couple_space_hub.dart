@@ -1,6 +1,8 @@
+import 'dart:io';
 import 'package:design_system/design_system.dart';
 import 'package:flutter/material.dart';
 import 'package:localization/localization.dart';
+import '../services/media_hardware_service.dart';
 import '../state/duo_store.dart';
 
 /// Full Interactive Couple Space Hub — All 8 dedicated working modules backed by persistent DuoStore:
@@ -79,6 +81,20 @@ class CoupleSpaceHubScreen extends StatelessWidget {
         isFa ? 'برنامه‌ریز قرار' : 'Date Planner',
         '${store.datePlans.length} ${isFa ? 'برنامه قرار' : 'date plans'}',
         () => _open(context, _DatePlannerModulePage(store: store)),
+      ),
+      (
+        Icons.brush_outlined,
+        DuoColors.darkAccent,
+        isFa ? 'تخته نقاشی دونفره' : 'Shared Minimal Sketch',
+        isFa ? 'بوم سیاه مینیمال' : 'Minimal black canvas',
+        () => _open(context, _SketchModulePage(store: store)),
+      ),
+      (
+        Icons.auto_graph_rounded,
+        DuoColors.darkAccentBlue,
+        isFa ? 'خلاصه سالگرد (Wrapped)' : 'DUO Wrapped (Local)',
+        isFa ? 'آمار ۱۰۰٪ محلی رابطه' : '100% on-device summary',
+        () => _open(context, _WrappedModulePage(store: store)),
       ),
     ];
 
@@ -211,47 +227,69 @@ class _MemoriesModulePage extends StatefulWidget {
 }
 
 class _MemoriesModulePageState extends State<_MemoriesModulePage> {
+  final MediaHardwareService _hardware = MediaHardwareService();
   bool _onlyFav = false;
+
+  @override
+  void dispose() {
+    _hardware.dispose();
+    super.dispose();
+  }
 
   void _addMemoryDialog() {
     final titleCtrl = TextEditingController();
     final descCtrl = TextEditingController();
     String category = widget.store.isFa ? 'سفر' : 'Travel';
+    String? pickedImg;
 
     showDialog<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(widget.store.isFa ? 'ثبت خاطره جدید' : 'Add Shared Memory'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(controller: titleCtrl, decoration: InputDecoration(labelText: widget.store.isFa ? 'عنوان خاطره' : 'Title')),
-            const SizedBox(height: 10),
-            TextField(
-              controller: descCtrl,
-              maxLines: 3,
-              decoration: InputDecoration(labelText: widget.store.isFa ? 'توضیح خاطره' : 'Description'),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) => AlertDialog(
+          title: Text(widget.store.isFa ? 'ثبت خاطره جدید' : 'Add Shared Memory'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(controller: titleCtrl, decoration: InputDecoration(labelText: widget.store.isFa ? 'عنوان خاطره' : 'Title')),
+              const SizedBox(height: 10),
+              TextField(
+                controller: descCtrl,
+                maxLines: 3,
+                decoration: InputDecoration(labelText: widget.store.isFa ? 'توضیح خاطره' : 'Description'),
+              ),
+              const SizedBox(height: 12),
+              OutlinedButton.icon(
+                onPressed: () async {
+                  final p = await _hardware.pickRealImage();
+                  if (p != null) setDlg(() => pickedImg = p);
+                },
+                icon: const Icon(Icons.photo_outlined, size: 18),
+                label: Text(pickedImg == null
+                    ? (widget.store.isFa ? 'انتخاب عکس واقعی از گالری' : 'Pick Real Photo')
+                    : (widget.store.isFa ? 'عکس انتخاب شد ✓' : 'Photo Selected ✓')),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: Text(widget.store.isFa ? 'انصراف' : 'Cancel')),
+            FilledButton(
+              onPressed: () {
+                if (titleCtrl.text.trim().isEmpty) return;
+                widget.store.addMemory(MemoryEntry(
+                  id: 'mem-${DateTime.now().millisecondsSinceEpoch}',
+                  title: titleCtrl.text.trim(),
+                  description: descCtrl.text.trim(),
+                  category: category,
+                  imageLocalPath: pickedImg,
+                  date: DateTime.now(),
+                  colorSeed: widget.store.memories.length,
+                ));
+                Navigator.pop(ctx);
+              },
+              child: Text(widget.store.isFa ? 'ذخیره' : 'Save'),
             ),
           ],
         ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: Text(widget.store.isFa ? 'انصراف' : 'Cancel')),
-          FilledButton(
-            onPressed: () {
-              if (titleCtrl.text.trim().isEmpty) return;
-              widget.store.addMemory(MemoryEntry(
-                id: 'mem-${DateTime.now().millisecondsSinceEpoch}',
-                title: titleCtrl.text.trim(),
-                description: descCtrl.text.trim(),
-                category: category,
-                date: DateTime.now(),
-                colorSeed: widget.store.memories.length,
-              ));
-              Navigator.pop(ctx);
-            },
-            child: Text(widget.store.isFa ? 'ذخیره' : 'Save'),
-          ),
-        ],
       ),
     );
   }
@@ -302,10 +340,18 @@ class _MemoriesModulePageState extends State<_MemoriesModulePage> {
                   itemBuilder: (context, i) {
                     final m = list[i];
                     final pal = gradients[m.colorSeed % gradients.length];
+                    final hasPhoto = m.imageLocalPath != null && File(m.imageLocalPath!).existsSync();
                     return Container(
                       decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(22),
-                        gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: pal),
+                        borderRadius: BorderRadius.circular(20),
+                        gradient: hasPhoto ? null : LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: pal),
+                        image: hasPhoto
+                            ? DecorationImage(
+                                image: FileImage(File(m.imageLocalPath!)),
+                                fit: BoxFit.cover,
+                                colorFilter: ColorFilter.mode(Colors.black.withValues(alpha: 0.35), BlendMode.darken),
+                              )
+                            : null,
                         border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
                       ),
                       padding: const EdgeInsets.all(18),
@@ -970,6 +1016,143 @@ class _DatePlannerModulePage extends StatelessWidget {
                   );
                 },
               ),
+      ),
+    );
+  }
+}
+
+
+// 9. SHARED MINIMAL SKETCH / DOODLE CANVAS
+class _SketchModulePage extends StatefulWidget {
+  final DuoStore store;
+  const _SketchModulePage({required this.store});
+
+  @override
+  State<_SketchModulePage> createState() => _SketchModulePageState();
+}
+
+class _SketchModulePageState extends State<_SketchModulePage> {
+  final List<Offset?> _points = [];
+
+  @override
+  Widget build(BuildContext context) {
+    final isFa = widget.store.isFa;
+    return Scaffold(
+      backgroundColor: Colors.black,
+      appBar: AppBar(
+        backgroundColor: Colors.black,
+        title: Text(isFa ? 'تخته نقاشی دونفره' : 'Shared Minimal Sketch'),
+        actions: [
+          IconButton(
+            tooltip: isFa ? 'پاک کردن بوم' : 'Clear Canvas',
+            icon: const Icon(Icons.delete_outline_rounded),
+            onPressed: () => setState(() => _points.clear()),
+          ),
+        ],
+      ),
+      body: GestureDetector(
+        onPanUpdate: (d) => setState(() => _points.add(d.localPosition)),
+        onPanEnd: (_) => setState(() => _points.add(null)),
+        child: CustomPaint(
+          size: Size.infinite,
+          painter: _SketchPainter(_points),
+        ),
+      ),
+    );
+  }
+}
+
+class _SketchPainter extends CustomPainter {
+  final List<Offset?> points;
+  _SketchPainter(this.points);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = Colors.white
+      ..strokeCap = StrokeCap.round
+      ..strokeWidth = 3.2;
+    for (int i = 0; i < points.length - 1; i++) {
+      final p1 = points[i];
+      final p2 = points[i + 1];
+      if (p1 != null && p2 != null) {
+        canvas.drawLine(p1, p2, paint);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _SketchPainter oldDelegate) => true;
+}
+
+// 10. 100% ON-DEVICE DUO WRAPPED (ANNIVERSARY SUMMARY)
+class _WrappedModulePage extends StatelessWidget {
+  final DuoStore store;
+  const _WrappedModulePage({required this.store});
+
+  @override
+  Widget build(BuildContext context) {
+    final isFa = store.isFa;
+    final stats = [
+      (isFa ? 'پیام‌های خصوصی' : 'Private Messages', '${store.messages.length}'),
+      (isFa ? 'خاطرات مشترک' : 'Shared Memories', '${store.memories.length}'),
+      (isFa ? 'نامه‌های خصوصی' : 'Private Letters', '${store.letters.length}'),
+      (isFa ? 'تماس‌های ثبت‌شده' : 'Logged Calls', '${store.callHistory.length}'),
+      (isFa ? 'رویدادهای خط زمانی' : 'Timeline Milestones', '${store.timeline.length}'),
+      (isFa ? 'قرارهای ثبت‌شده' : 'Date Plans', '${store.datePlans.length}'),
+    ];
+
+    return Scaffold(
+      appBar: AppBar(title: Text(isFa ? 'خلاصه سالگرد (۱۰۰٪ محلی)' : 'DUO Wrapped (On-Device)')),
+      body: ListView(
+        padding: const EdgeInsets.all(20),
+        children: [
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                children: [
+                  const DuoLogo(size: 56),
+                  const SizedBox(height: 14),
+                  Text(
+                    isFa ? 'آمار خصوصی فضای دونفره شما' : 'Your Private Space Summary',
+                    style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    isFa ? 'محاسبه‌شده کاملاً روی دستگاه شما' : 'Computed 100% locally on your device',
+                    style: const TextStyle(fontSize: 12, color: DuoColors.darkInkMuted),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
+          GridView.builder(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: 2,
+              mainAxisSpacing: 12,
+              crossAxisSpacing: 12,
+              childAspectRatio: 1.5,
+            ),
+            itemCount: stats.length,
+            itemBuilder: (_, i) => Card(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(stats[i].$1, style: const TextStyle(fontSize: 12, color: DuoColors.darkInkMuted)),
+                    Text(stats[i].$2, style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w800)),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

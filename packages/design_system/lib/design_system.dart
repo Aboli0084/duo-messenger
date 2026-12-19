@@ -1,54 +1,57 @@
 library design_system;
 
+import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui';
 import 'package:flutter/material.dart';
 
-/// DUO 2026 Flagship Palette — True OLED Dark & Crisp Apple-Minimal Light.
-/// Signature Accent: Coral-Rose Gradient (#FF5E7E -> #FF8A65) used sparingly like Instagram/Tinder.
+/// DUO v4.0 Anti-AI Monochrome Luxury Palette — Aligned with WARP & DUO Monogram.
+/// Pure OLED Black (#000000) + Graphite Surfaces + Stark White (#FFFFFF) primary controls.
+/// Zero generic neon gradients.
 class DuoColors {
-  // OLED Dark (Zero muddy grays — pure zinc-950 depth)
-  static const darkCanvas = Color(0xFF09090B);
-  static const darkSurface = Color(0xFF111115);
-  static const darkSurfaceElevated = Color(0xFF18181E);
-  static const darkSurfaceMuted = Color(0xFF22222A);
-  static const darkBorder = Color(0x14FFFFFF); // 8% white hairline
-  static const darkInk = Color(0xFFFAFAFA);
+  // OLED Monochrome Dark
+  static const darkCanvas = Color(0xFF000000);
+  static const darkSurface = Color(0xFF0E0E11);
+  static const darkSurfaceElevated = Color(0xFF17171C);
+  static const darkSurfaceMuted = Color(0xFF202026);
+  static const darkBorder = Color(0x14FFFFFF); // 8% hairline
+  static const darkInk = Color(0xFFFFFFFF);
   static const darkInkMuted = Color(0xFF8E8E93);
-  static const darkAccent = Color(0xFFFF5E7E);
-  static const darkAccentEnd = Color(0xFFFF8A65);
-  static const darkBubbleMe = Color(0xFFFF5E7E);
-  static const darkBubblePartner = Color(0xFF191920);
+  static const darkAccent = Color(0xFFFFFFFF); // Crisp monochrome primary
+  static const darkAccentBlue = Color(0xFF2F80ED); // Restrained Telegram-grade blue for outgoing bubbles
+  static const darkBubbleMe = Color(0xFF1F242D);
+  static const darkBubblePartner = Color(0xFF141418);
 
-  // Pure Minimal Light
-  static const lightCanvas = Color(0xFFF5F5F7);
-  static const lightSurface = Color(0xFFFFFFFF);
+  // Pure Editorial Light
+  static const lightCanvas = Color(0xFFFFFFFF);
+  static const lightSurface = Color(0xFFF6F6F8);
   static const lightSurfaceElevated = Color(0xFFFFFFFF);
-  static const lightSurfaceMuted = Color(0xFFEBEBF0);
-  static const lightBorder = Color(0x14000000); // 8% black hairline
+  static const lightSurfaceMuted = Color(0xFFECECF0);
+  static const lightBorder = Color(0x14000000);
   static const lightInk = Color(0xFF09090B);
   static const lightInkMuted = Color(0xFF6E6E73);
-  static const lightAccent = Color(0xFFE84C6F);
-  static const lightBubbleMe = Color(0xFFE84C6F);
-  static const lightBubblePartner = Color(0xFFFFFFFF);
+  static const lightAccent = Color(0xFF09090B);
+  static const lightBubbleMe = Color(0xFF09090B);
+  static const lightBubblePartner = Color(0xFFF2F2F7);
 
-  // Semantic
-  static const indigo = Color(0xFF6E8BFF);
+  // Semantic (used strictly for status meaning, never decoration)
+  static const indigo = Color(0xFF5E7CE2);
   static const emerald = Color(0xFF30D158);
   static const amber = Color(0xFFFFB340);
   static const crimson = Color(0xFFFF453A);
-  static const rose = Color(0xFFFF5E7E);
+  static const rose = Color(0xFFFF4D6D);
 
+  // Clean subtle gradients retained only for semantic badges/compat
   static const LinearGradient brandGradient = LinearGradient(
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
-    colors: [Color(0xFFFF5E7E), Color(0xFFFF8A65)],
+    colors: [Color(0xFFFFFFFF), Color(0xFFE5E5EA)],
   );
 
   static const LinearGradient outgoingBubbleGradient = LinearGradient(
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
-    colors: [Color(0xFFE94B72), Color(0xFF9C46B8)],
+    colors: [Color(0xFF2563EB), Color(0xFF1D4ED8)],
   );
 }
 
@@ -63,11 +66,11 @@ class DuoTheme {
       scaffoldBackgroundColor: DuoColors.darkCanvas,
       splashFactory: InkSparkle.splashFactory,
       colorScheme: const ColorScheme.dark(
-        primary: DuoColors.darkAccent,
-        secondary: DuoColors.indigo,
+        primary: Colors.white,
+        secondary: DuoColors.darkAccentBlue,
         surface: DuoColors.darkSurface,
         error: DuoColors.crimson,
-        onPrimary: Colors.white,
+        onPrimary: Color(0xFF000000),
         onSurface: DuoColors.darkInk,
         outline: DuoColors.darkBorder,
         outlineVariant: DuoColors.darkBorder,
@@ -75,19 +78,19 @@ class DuoTheme {
       dividerColor: DuoColors.darkBorder,
       dividerTheme: const DividerThemeData(
         color: DuoColors.darkBorder,
-        thickness: 1,
+        thickness: 0.7,
         space: 1,
       ),
       tabBarTheme: const TabBarThemeData(
         dividerColor: DuoColors.darkBorder,
-        indicatorColor: DuoColors.darkAccent,
-        labelColor: DuoColors.darkAccent,
+        indicatorColor: Colors.white,
+        labelColor: Colors.white,
         unselectedLabelColor: DuoColors.darkInkMuted,
         labelStyle: TextStyle(fontFamily: defaultFont, fontWeight: FontWeight.w700, fontSize: 13.5),
         unselectedLabelStyle: TextStyle(fontFamily: defaultFont, fontWeight: FontWeight.w500, fontSize: 13.5),
       ),
       appBarTheme: const AppBarTheme(
-        backgroundColor: Colors.transparent,
+        backgroundColor: DuoColors.darkCanvas,
         foregroundColor: DuoColors.darkInk,
         elevation: 0,
         scrolledUnderElevation: 0,
@@ -99,8 +102,8 @@ class DuoTheme {
         elevation: 0,
         margin: EdgeInsets.zero,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(22),
-          side: const BorderSide(color: DuoColors.darkBorder, width: 1),
+          borderRadius: BorderRadius.circular(18),
+          side: const BorderSide(color: DuoColors.darkBorder, width: 0.8),
         ),
       ),
       inputDecorationTheme: InputDecorationTheme(
@@ -108,36 +111,36 @@ class DuoTheme {
         fillColor: DuoColors.darkSurfaceElevated,
         hintStyle: const TextStyle(color: DuoColors.darkInkMuted, fontSize: 13.5),
         labelStyle: const TextStyle(color: DuoColors.darkInkMuted, fontSize: 13),
-        contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 15),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(14),
           borderSide: const BorderSide(color: DuoColors.darkBorder),
         ),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(14),
           borderSide: const BorderSide(color: DuoColors.darkBorder),
         ),
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(16),
-          borderSide: const BorderSide(color: DuoColors.darkAccent, width: 1.3),
+          borderRadius: BorderRadius.circular(14),
+          borderSide: const BorderSide(color: Colors.white, width: 1.1),
         ),
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
           backgroundColor: Colors.white,
-          foregroundColor: const Color(0xFF09090B),
+          foregroundColor: Colors.black,
           elevation: 0,
-          padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 15),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
           textStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
-          foregroundColor: DuoColors.darkInk,
+          foregroundColor: Colors.white,
           side: const BorderSide(color: DuoColors.darkBorder),
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 13),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
         ),
       ),
     );
@@ -151,8 +154,8 @@ class DuoTheme {
       scaffoldBackgroundColor: DuoColors.lightCanvas,
       splashFactory: InkSparkle.splashFactory,
       colorScheme: const ColorScheme.light(
-        primary: DuoColors.lightAccent,
-        secondary: DuoColors.indigo,
+        primary: Color(0xFF09090B),
+        secondary: DuoColors.darkAccentBlue,
         surface: DuoColors.lightSurface,
         error: DuoColors.crimson,
         onPrimary: Colors.white,
@@ -163,19 +166,19 @@ class DuoTheme {
       dividerColor: DuoColors.lightBorder,
       dividerTheme: const DividerThemeData(
         color: DuoColors.lightBorder,
-        thickness: 1,
+        thickness: 0.7,
         space: 1,
       ),
       tabBarTheme: const TabBarThemeData(
         dividerColor: DuoColors.lightBorder,
-        indicatorColor: DuoColors.lightAccent,
-        labelColor: DuoColors.lightAccent,
+        indicatorColor: Color(0xFF09090B),
+        labelColor: Color(0xFF09090B),
         unselectedLabelColor: DuoColors.lightInkMuted,
         labelStyle: TextStyle(fontFamily: defaultFont, fontWeight: FontWeight.w700, fontSize: 13.5),
         unselectedLabelStyle: TextStyle(fontFamily: defaultFont, fontWeight: FontWeight.w500, fontSize: 13.5),
       ),
       appBarTheme: const AppBarTheme(
-        backgroundColor: Colors.transparent,
+        backgroundColor: DuoColors.lightCanvas,
         foregroundColor: DuoColors.lightInk,
         elevation: 0,
         scrolledUnderElevation: 0,
@@ -187,22 +190,22 @@ class DuoTheme {
         elevation: 0,
         margin: EdgeInsets.zero,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(22),
-          side: const BorderSide(color: DuoColors.lightBorder, width: 1),
+          borderRadius: BorderRadius.circular(18),
+          side: const BorderSide(color: DuoColors.lightBorder, width: 0.8),
         ),
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: DuoColors.lightSurfaceMuted,
         hintStyle: const TextStyle(color: DuoColors.lightInkMuted, fontSize: 13.5),
-        contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 15),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(14),
           borderSide: BorderSide.none,
         ),
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(16),
-          borderSide: const BorderSide(color: DuoColors.lightAccent, width: 1.3),
+          borderRadius: BorderRadius.circular(14),
+          borderSide: const BorderSide(color: Color(0xFF09090B), width: 1.1),
         ),
       ),
       filledButtonTheme: FilledButtonThemeData(
@@ -210,8 +213,8 @@ class DuoTheme {
           backgroundColor: const Color(0xFF09090B),
           foregroundColor: Colors.white,
           elevation: 0,
-          padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 15),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
           textStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
         ),
       ),
@@ -219,15 +222,15 @@ class DuoTheme {
         style: OutlinedButton.styleFrom(
           foregroundColor: DuoColors.lightInk,
           side: const BorderSide(color: DuoColors.lightBorder),
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 13),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
         ),
       ),
     );
   }
 }
 
-/// Real Frosted Glass container (iOS / Telegram / Instagram style).
+/// Subtle Frosted Glass container (zero muddy opacity).
 class DuoGlass extends StatelessWidget {
   final Widget child;
   final BorderRadius borderRadius;
@@ -237,9 +240,9 @@ class DuoGlass extends StatelessWidget {
   const DuoGlass({
     super.key,
     required this.child,
-    this.borderRadius = const BorderRadius.all(Radius.circular(24)),
+    this.borderRadius = const BorderRadius.all(Radius.circular(20)),
     this.padding,
-    this.blur = 20,
+    this.blur = 18,
   });
 
   @override
@@ -253,11 +256,12 @@ class DuoGlass extends StatelessWidget {
           padding: padding,
           decoration: BoxDecoration(
             color: isDark
-                ? const Color(0xFF14141A).withValues(alpha: 0.78)
-                : Colors.white.withValues(alpha: 0.84),
+                ? const Color(0xFF121216).withValues(alpha: 0.85)
+                : Colors.white.withValues(alpha: 0.9),
             borderRadius: borderRadius,
             border: Border.all(
-              color: isDark ? Colors.white.withValues(alpha: 0.09) : Colors.black.withValues(alpha: 0.07),
+              color: isDark ? Colors.white.withValues(alpha: 0.08) : Colors.black.withValues(alpha: 0.07),
+              width: 0.8,
             ),
           ),
           child: child,
@@ -267,7 +271,7 @@ class DuoGlass extends StatelessWidget {
   }
 }
 
-/// Sleek iOS/Telegram-style Pill Segmented Switch (replaces bulky Material SegmentedButton).
+/// Sleek iOS/Threads-style Pill Segmented Control.
 class DuoPillSwitch extends StatelessWidget {
   final List<String> labels;
   final int selectedIndex;
@@ -284,11 +288,11 @@ class DuoPillSwitch extends StatelessWidget {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return Container(
-      padding: const EdgeInsets.all(4),
+      padding: const EdgeInsets.all(3.5),
       decoration: BoxDecoration(
         color: isDark ? DuoColors.darkSurfaceElevated : DuoColors.lightSurfaceMuted,
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: isDark ? DuoColors.darkBorder : DuoColors.lightBorder),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: isDark ? DuoColors.darkBorder : DuoColors.lightBorder, width: 0.8),
       ),
       child: Row(
         children: List.generate(labels.length, (i) {
@@ -297,21 +301,21 @@ class DuoPillSwitch extends StatelessWidget {
             child: GestureDetector(
               onTap: () => onChanged(i),
               child: AnimatedContainer(
-                duration: const Duration(milliseconds: 200),
+                duration: const Duration(milliseconds: 180),
                 curve: Curves.easeOutCubic,
-                padding: const EdgeInsets.symmetric(vertical: 10),
+                padding: const EdgeInsets.symmetric(vertical: 9),
                 decoration: BoxDecoration(
                   color: active ? (isDark ? Colors.white : const Color(0xFF09090B)) : Colors.transparent,
-                  borderRadius: BorderRadius.circular(999),
+                  borderRadius: BorderRadius.circular(9),
                 ),
                 alignment: Alignment.center,
                 child: Text(
                   labels[i],
                   style: TextStyle(
-                    fontSize: 13,
+                    fontSize: 12.5,
                     fontWeight: FontWeight.w700,
                     color: active
-                        ? (isDark ? const Color(0xFF09090B) : Colors.white)
+                        ? (isDark ? Colors.black : Colors.white)
                         : (isDark ? DuoColors.darkInkMuted : DuoColors.lightInkMuted),
                   ),
                 ),
@@ -324,7 +328,7 @@ class DuoPillSwitch extends StatelessWidget {
   }
 }
 
-/// Signature Coral-Rose Gradient Pill CTA Button.
+/// Crisp High-Contrast Monochrome CTA Button (Apple / WARP / Vercel aesthetic — zero AI neon gradient).
 class DuoGradientButton extends StatelessWidget {
   final String label;
   final IconData? icon;
@@ -341,48 +345,43 @@ class DuoGradientButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final disabled = onPressed == null || loading;
+    final bg = isDark ? Colors.white : const Color(0xFF09090B);
+    final fg = isDark ? Colors.black : Colors.white;
+
     return Opacity(
-      opacity: disabled ? 0.45 : 1,
+      opacity: disabled ? 0.38 : 1,
       child: Material(
         color: Colors.transparent,
         child: InkWell(
           onTap: disabled ? null : onPressed,
-          borderRadius: BorderRadius.circular(999),
+          borderRadius: BorderRadius.circular(14),
           child: Ink(
-            height: 52,
+            height: 48,
             decoration: BoxDecoration(
-              gradient: DuoColors.brandGradient,
-              borderRadius: BorderRadius.circular(999),
-              boxShadow: disabled
-                  ? null
-                  : [
-                      BoxShadow(
-                        color: DuoColors.darkAccent.withValues(alpha: 0.32),
-                        blurRadius: 20,
-                        offset: const Offset(0, 8),
-                      ),
-                    ],
+              color: bg,
+              borderRadius: BorderRadius.circular(14),
             ),
             child: Center(
               child: loading
-                  ? const SizedBox(
-                      width: 20,
-                      height: 20,
-                      child: CircularProgressIndicator(strokeWidth: 2.2, color: Colors.white),
+                  ? SizedBox(
+                      width: 19,
+                      height: 19,
+                      child: CircularProgressIndicator(strokeWidth: 2, color: fg),
                     )
                   : Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         if (icon != null) ...[
-                          Icon(icon, color: Colors.white, size: 19),
+                          Icon(icon, color: fg, size: 18),
                           const SizedBox(width: 8),
                         ],
                         Text(
                           label,
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 14.5,
+                          style: TextStyle(
+                            color: fg,
+                            fontSize: 14,
                             fontWeight: FontWeight.w700,
                           ),
                         ),
@@ -396,43 +395,30 @@ class DuoGradientButton extends StatelessWidget {
   }
 }
 
-/// Official DUO Minimal Warp Brand Logo (Nano Banana generated asset — zero text).
+/// Official DUO Geometric Monogram (Option 2 — pure white on black, WARP sibling).
 class DuoLogo extends StatelessWidget {
   final double size;
-  const DuoLogo({super.key, this.size = 44});
+  const DuoLogo({super.key, this.size = 40});
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: size,
-      height: size,
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(size * 0.24),
-        boxShadow: [
-          BoxShadow(
-            color: DuoColors.darkAccent.withValues(alpha: 0.28),
-            blurRadius: size * 0.38,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(size * 0.24),
-        child: Image.asset(
-          'assets/branding/duo_logo.png',
-          package: 'design_system',
-          width: size,
-          height: size,
-          fit: BoxFit.cover,
-        ),
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(size * 0.24),
+      child: Image.asset(
+        'assets/branding/duo_logo.png',
+        package: 'design_system',
+        width: size,
+        height: size,
+        fit: BoxFit.cover,
       ),
     );
   }
 }
 
-/// Modern Instagram/Telegram Avatar with glowing story/presence ring.
+/// Clean Avatar supporting REAL local photo files (FileImage) with crisp monochrome initial fallback.
 class DuoAvatar extends StatelessWidget {
   final String name;
+  final String? imagePath;
   final double size;
   final List<Color> gradient;
   final bool showOnlineDot;
@@ -441,15 +427,18 @@ class DuoAvatar extends StatelessWidget {
   const DuoAvatar({
     super.key,
     required this.name,
+    this.imagePath,
     this.size = 44,
-    this.gradient = const [Color(0xFFFF5E7E), Color(0xFF9C46B8)],
+    this.gradient = const [Color(0xFF232329), Color(0xFF16161B)],
     this.showOnlineDot = false,
     this.isOnline = true,
   });
 
   @override
   Widget build(BuildContext context) {
+    final hasFile = imagePath != null && imagePath!.isNotEmpty && File(imagePath!).existsSync();
     final initial = name.trim().isEmpty ? 'D' : name.trim().characters.first.toUpperCase();
+
     return Stack(
       clipBehavior: Clip.none,
       children: [
@@ -458,43 +447,33 @@ class DuoAvatar extends StatelessWidget {
           height: size,
           decoration: BoxDecoration(
             shape: BoxShape.circle,
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: gradient,
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: gradient.first.withValues(alpha: 0.28),
-                blurRadius: 14,
-                offset: const Offset(0, 4),
-              ),
-            ],
+            gradient: hasFile ? null : LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: gradient),
+            border: Border.all(color: Colors.white.withValues(alpha: 0.14), width: 1),
+            image: hasFile ? DecorationImage(image: FileImage(File(imagePath!)), fit: BoxFit.cover) : null,
           ),
           alignment: Alignment.center,
-          child: Text(
-            initial,
-            style: TextStyle(
-              color: Colors.white,
-              fontWeight: FontWeight.w800,
-              fontSize: size * 0.4,
-            ),
-          ),
+          child: hasFile
+              ? null
+              : Text(
+                  initial,
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w700,
+                    fontSize: size * 0.38,
+                  ),
+                ),
         ),
         if (showOnlineDot)
           Positioned(
             right: 0,
             bottom: 0,
             child: Container(
-              width: size * 0.27,
-              height: size * 0.27,
+              width: size * 0.26,
+              height: size * 0.26,
               decoration: BoxDecoration(
                 color: isOnline ? DuoColors.emerald : DuoColors.amber,
                 shape: BoxShape.circle,
-                border: Border.all(
-                  color: Theme.of(context).scaffoldBackgroundColor,
-                  width: 2.2,
-                ),
+                border: Border.all(color: Theme.of(context).scaffoldBackgroundColor, width: 2),
               ),
             ),
           ),
@@ -503,7 +482,7 @@ class DuoAvatar extends StatelessWidget {
   }
 }
 
-/// Minimal tactile transport pill (Direct P2P / Encrypted Queue / Offline).
+/// Minimal tactile transport indicator.
 class DuoTransportPill extends StatelessWidget {
   final String label;
   final bool isP2P;
@@ -520,22 +499,14 @@ class DuoTransportPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final dot = isP2P ? DuoColors.emerald : (isOffline ? DuoColors.amber : DuoColors.indigo);
+    final dot = isP2P ? DuoColors.emerald : (isOffline ? DuoColors.amber : DuoColors.darkAccentBlue);
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(999),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Container(
-            width: 7,
-            height: 7,
-            decoration: BoxDecoration(
-              color: dot,
-              shape: BoxShape.circle,
-              boxShadow: [BoxShadow(color: dot.withValues(alpha: 0.7), blurRadius: 8)],
-            ),
-          ),
+          Container(width: 6.5, height: 6.5, decoration: BoxDecoration(color: dot, shape: BoxShape.circle)),
           const SizedBox(width: 6),
           Text(
             label,
@@ -553,7 +524,7 @@ class DuoTransportPill extends StatelessWidget {
   }
 }
 
-/// Ultra-subtle constellation dot pattern for OLED chat canvas.
+/// Ultra-subtle minimal dot grid for chat canvas.
 class DuoChatPatternPainter extends CustomPainter {
   final bool isDark;
   DuoChatPatternPainter({required this.isDark});
@@ -561,13 +532,12 @@ class DuoChatPatternPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final paint = Paint()
-      ..color = (isDark ? Colors.white : Colors.black).withValues(alpha: isDark ? 0.024 : 0.03)
+      ..color = (isDark ? Colors.white : Colors.black).withValues(alpha: isDark ? 0.02 : 0.025)
       ..style = PaintingStyle.fill;
-    const step = 38.0;
-    for (double y = 14; y < size.height; y += step) {
-      for (double x = 14; x < size.width; x += step) {
-        final offsetX = ((y ~/ step).isOdd) ? step / 2 : 0.0;
-        canvas.drawCircle(Offset(x + offsetX, y), 1.2, paint);
+    const step = 40.0;
+    for (double y = 16; y < size.height; y += step) {
+      for (double x = 16; x < size.width; x += step) {
+        canvas.drawCircle(Offset(x, y), 1.0, paint);
       }
     }
   }
@@ -576,29 +546,22 @@ class DuoChatPatternPainter extends CustomPainter {
   bool shouldRepaint(covariant DuoChatPatternPainter oldDelegate) => oldDelegate.isDark != isDark;
 }
 
-/// Deterministic crisp QR Matrix widget for E2EE Safety Numbers & Partner/Desktop Pairing.
+/// Crisp QR Matrix widget.
 class DuoQrMatrix extends StatelessWidget {
   final String data;
   final double size;
 
-  const DuoQrMatrix({super.key, required this.data, this.size = 176});
+  const DuoQrMatrix({super.key, required this.data, this.size = 160});
 
   @override
   Widget build(BuildContext context) {
     return Container(
       width: size,
       height: size,
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(24),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.22),
-            blurRadius: 24,
-            offset: const Offset(0, 10),
-          ),
-        ],
+        borderRadius: BorderRadius.circular(18),
       ),
       child: CustomPaint(painter: _QrPainter(data)),
     );
@@ -613,7 +576,7 @@ class _QrPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     const grid = 21;
     final cell = size.width / grid;
-    final paint = Paint()..color = const Color(0xFF09090B);
+    final paint = Paint()..color = const Color(0xFF000000);
     final seed = data.codeUnits.fold<int>(17, (a, b) => (a * 31 + b) & 0x7fffffff);
     final rng = math.Random(seed);
 
@@ -629,7 +592,7 @@ class _QrPainter extends CustomPainter {
             canvas.drawRRect(
               RRect.fromRectAndRadius(
                 Rect.fromLTWH((c0 + c) * cell, (r0 + r) * cell, cell * 0.92, cell * 0.92),
-                const Radius.circular(2),
+                const Radius.circular(1.5),
               ),
               paint,
             );
@@ -649,7 +612,7 @@ class _QrPainter extends CustomPainter {
           canvas.drawRRect(
             RRect.fromRectAndRadius(
               Rect.fromLTWH(c * cell, r * cell, cell * 0.86, cell * 0.86),
-              const Radius.circular(2),
+              const Radius.circular(1.5),
             ),
             paint,
           );

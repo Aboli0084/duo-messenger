@@ -1,6 +1,7 @@
 import 'package:design_system/design_system.dart';
 import 'package:flutter/material.dart';
 import 'package:localization/localization.dart';
+import '../services/media_hardware_service.dart';
 import '../state/duo_store.dart';
 import 'invite_link_sheet.dart';
 
@@ -13,7 +14,57 @@ class SettingsHubScreen extends StatefulWidget {
 }
 
 class _SettingsHubScreenState extends State<SettingsHubScreen> {
+  final MediaHardwareService _hardware = MediaHardwareService();
   bool _backingUp = false;
+
+  @override
+  void dispose() {
+    _hardware.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pickAvatar() async {
+    final path = await _hardware.pickRealImage();
+    if (path != null && mounted) {
+      widget.store.setAvatarPath(path);
+    }
+  }
+
+  void _openStorageManager() {
+    final isFa = widget.store.isFa;
+    final bytes = widget.store.computeLocalMediaBytes();
+    final mb = (bytes / (1024 * 1024)).toStringAsFixed(2);
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(isFa ? 'مدیریت فضای ذخیره‌سازی' : 'Storage Manager'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(isFa ? 'حجم کل مدیای محلی: $mb مگابایت' : 'Local media cache: $mb MB'),
+            const SizedBox(height: 8),
+            Text(
+              isFa
+                  ? 'تعداد پیام‌ها: ${widget.store.messages.length} • خاطرات: ${widget.store.memories.length}'
+                  : 'Messages: ${widget.store.messages.length} • Memories: ${widget.store.memories.length}',
+              style: const TextStyle(fontSize: 12.5, color: DuoColors.darkInkMuted),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: Text(isFa ? 'بستن' : 'Close')),
+          FilledButton(
+            onPressed: () {
+              widget.store.clearMediaCacheOnly();
+              Navigator.pop(ctx);
+            },
+            child: Text(isFa ? 'پاکسازی کش موقت' : 'Clear Temp Cache'),
+          ),
+        ],
+      ),
+    );
+  }
 
   void _openEditProfileScreen() {
     Navigator.of(context).push(
@@ -138,10 +189,27 @@ class _SettingsHubScreenState extends State<SettingsHubScreen> {
             ),
             child: Column(
               children: [
-                DuoAvatar(
-                  name: store.userDisplayName.isEmpty ? 'D' : store.userDisplayName,
-                  size: 76,
-                  showOnlineDot: true,
+                GestureDetector(
+                  onTap: _pickAvatar,
+                  child: Stack(
+                    children: [
+                      DuoAvatar(
+                        name: store.userDisplayName.isEmpty ? 'D' : store.userDisplayName,
+                        imagePath: store.avatarLocalPath,
+                        size: 80,
+                        showOnlineDot: true,
+                      ),
+                      Positioned(
+                        left: 0,
+                        bottom: 0,
+                        child: Container(
+                          padding: const EdgeInsets.all(5),
+                          decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle),
+                          child: const Icon(Icons.camera_alt_rounded, size: 14, color: Colors.black),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
                 const SizedBox(height: 12),
                 Text(
@@ -222,6 +290,27 @@ class _SettingsHubScreenState extends State<SettingsHubScreen> {
                     ),
                   ],
                 ),
+                const Divider(height: 1),
+                ListTile(
+                  leading: const Icon(Icons.storage_outlined),
+                  title: Text(isFa ? 'مدیریت فضای ذخیره‌سازی' : 'Storage Manager'),
+                  subtitle: Text('${(store.computeLocalMediaBytes() / (1024 * 1024)).toStringAsFixed(1)} MB'),
+                  trailing: TextButton(onPressed: _openStorageManager, child: Text(isFa ? 'بررسی' : 'Manage')),
+                ),
+                const Divider(height: 1),
+                SwitchListTile(
+                  secondary: const Icon(Icons.data_saver_on_outlined),
+                  title: Text(isFa ? 'حالت مصرف کم اینترنت (Low-Data)' : 'Low-Data Mode'),
+                  value: store.lowDataMode,
+                  onChanged: (_) => store.toggleLowDataMode(),
+                ),
+                const Divider(height: 1),
+                SwitchListTile(
+                  secondary: const Icon(Icons.screenshot_monitor_outlined),
+                  title: Text(isFa ? 'محافظت در برابر اسکرین‌شات' : 'Screenshot Protection'),
+                  value: store.screenshotProtection,
+                  onChanged: (_) => store.toggleScreenshotProtection(),
+                ),
               ],
             ),
           ),
@@ -273,6 +362,27 @@ class _SettingsHubScreenState extends State<SettingsHubScreen> {
                     },
                   ),
                 ),
+                const Divider(height: 1),
+                ListTile(
+                  leading: const Icon(Icons.storage_outlined),
+                  title: Text(isFa ? 'مدیریت فضای ذخیره‌سازی' : 'Storage Manager'),
+                  subtitle: Text('${(store.computeLocalMediaBytes() / (1024 * 1024)).toStringAsFixed(1)} MB'),
+                  trailing: TextButton(onPressed: _openStorageManager, child: Text(isFa ? 'بررسی' : 'Manage')),
+                ),
+                const Divider(height: 1),
+                SwitchListTile(
+                  secondary: const Icon(Icons.data_saver_on_outlined),
+                  title: Text(isFa ? 'حالت مصرف کم اینترنت (Low-Data)' : 'Low-Data Mode'),
+                  value: store.lowDataMode,
+                  onChanged: (_) => store.toggleLowDataMode(),
+                ),
+                const Divider(height: 1),
+                SwitchListTile(
+                  secondary: const Icon(Icons.screenshot_monitor_outlined),
+                  title: Text(isFa ? 'محافظت در برابر اسکرین‌شات' : 'Screenshot Protection'),
+                  value: store.screenshotProtection,
+                  onChanged: (_) => store.toggleScreenshotProtection(),
+                ),
               ],
             ),
           ),
@@ -308,6 +418,27 @@ class _SettingsHubScreenState extends State<SettingsHubScreen> {
                   trailing: _backingUp
                       ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
                       : FilledButton.tonal(onPressed: _openBackupDialog, child: Text(isFa ? 'بکاپ الان' : 'Backup Now')),
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  leading: const Icon(Icons.storage_outlined),
+                  title: Text(isFa ? 'مدیریت فضای ذخیره‌سازی' : 'Storage Manager'),
+                  subtitle: Text('${(store.computeLocalMediaBytes() / (1024 * 1024)).toStringAsFixed(1)} MB'),
+                  trailing: TextButton(onPressed: _openStorageManager, child: Text(isFa ? 'بررسی' : 'Manage')),
+                ),
+                const Divider(height: 1),
+                SwitchListTile(
+                  secondary: const Icon(Icons.data_saver_on_outlined),
+                  title: Text(isFa ? 'حالت مصرف کم اینترنت (Low-Data)' : 'Low-Data Mode'),
+                  value: store.lowDataMode,
+                  onChanged: (_) => store.toggleLowDataMode(),
+                ),
+                const Divider(height: 1),
+                SwitchListTile(
+                  secondary: const Icon(Icons.screenshot_monitor_outlined),
+                  title: Text(isFa ? 'محافظت در برابر اسکرین‌شات' : 'Screenshot Protection'),
+                  value: store.screenshotProtection,
+                  onChanged: (_) => store.toggleScreenshotProtection(),
                 ),
               ],
             ),

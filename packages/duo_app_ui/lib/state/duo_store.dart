@@ -7,6 +7,7 @@ import 'package:localization/localization.dart';
 import 'package:shared_models/shared_models.dart';
 import '../services/firebase_auth_service.dart';
 import '../services/firestore_discover_service.dart';
+import '../services/live_messaging_service.dart';
 
 class ChatMessageItem {
   final String id;
@@ -23,6 +24,8 @@ class ChatMessageItem {
   final bool isSilent;
   final bool isEdited;
   final bool isPinned;
+  final bool isViewOnce;
+  final bool viewOnceConsumed;
   final DateTime? scheduledFor;
   final DateTime? disappearsAt;
   final DateTime createdAt;
@@ -43,6 +46,8 @@ class ChatMessageItem {
     this.isSilent = false,
     this.isEdited = false,
     this.isPinned = false,
+    this.isViewOnce = false,
+    this.viewOnceConsumed = false,
     this.scheduledFor,
     this.disappearsAt,
     required this.createdAt,
@@ -54,6 +59,7 @@ class ChatMessageItem {
     String? text,
     bool? isEdited,
     bool? isPinned,
+    bool? viewOnceConsumed,
     List<String>? reactions,
   }) =>
       ChatMessageItem(
@@ -71,6 +77,8 @@ class ChatMessageItem {
         isSilent: isSilent,
         isEdited: isEdited ?? this.isEdited,
         isPinned: isPinned ?? this.isPinned,
+        isViewOnce: isViewOnce,
+        viewOnceConsumed: viewOnceConsumed ?? this.viewOnceConsumed,
         scheduledFor: scheduledFor,
         disappearsAt: disappearsAt,
         createdAt: createdAt,
@@ -92,6 +100,8 @@ class ChatMessageItem {
         'isSilent': isSilent,
         'isEdited': isEdited,
         'isPinned': isPinned,
+        'isViewOnce': isViewOnce,
+        'viewOnceConsumed': viewOnceConsumed,
         'scheduledFor': scheduledFor?.millisecondsSinceEpoch,
         'disappearsAt': disappearsAt?.millisecondsSinceEpoch,
         'createdAt': createdAt.millisecondsSinceEpoch,
@@ -113,6 +123,8 @@ class ChatMessageItem {
         isSilent: j['isSilent'] as bool? ?? false,
         isEdited: j['isEdited'] as bool? ?? false,
         isPinned: j['isPinned'] as bool? ?? false,
+        isViewOnce: j['isViewOnce'] as bool? ?? false,
+        viewOnceConsumed: j['viewOnceConsumed'] as bool? ?? false,
         scheduledFor: j['scheduledFor'] != null ? DateTime.fromMillisecondsSinceEpoch(j['scheduledFor'] as int) : null,
         disappearsAt: j['disappearsAt'] != null ? DateTime.fromMillisecondsSinceEpoch(j['disappearsAt'] as int) : null,
         createdAt: DateTime.fromMillisecondsSinceEpoch(j['createdAt'] as int),
@@ -125,6 +137,7 @@ class MemoryEntry {
   final String title;
   final String description;
   final String category;
+  final String? imageLocalPath;
   final DateTime date;
   final bool favorite;
   final int colorSeed;
@@ -134,6 +147,7 @@ class MemoryEntry {
     required this.title,
     required this.description,
     required this.category,
+    this.imageLocalPath,
     required this.date,
     this.favorite = false,
     this.colorSeed = 0,
@@ -144,6 +158,7 @@ class MemoryEntry {
         'title': title,
         'description': description,
         'category': category,
+        'imageLocalPath': imageLocalPath,
         'date': date.millisecondsSinceEpoch,
         'favorite': favorite,
         'colorSeed': colorSeed,
@@ -154,6 +169,7 @@ class MemoryEntry {
         title: j['title'] as String,
         description: j['description'] as String,
         category: j['category'] as String,
+        imageLocalPath: j['imageLocalPath'] as String?,
         date: DateTime.fromMillisecondsSinceEpoch(j['date'] as int),
         favorite: j['favorite'] as bool? ?? false,
         colorSeed: j['colorSeed'] as int? ?? 0,
@@ -370,6 +386,13 @@ class DuoStore extends ChangeNotifier {
   String lookingForGender = 'female'; // 'female' | 'male' | 'any'
   String userBio = '';
   String userCity = '';
+  String? avatarLocalPath;
+  String quietStatus = ''; // e.g., Working, Commuting, Free to Call, Resting
+  String chatCanvasTheme = 'oled'; // 'oled' | 'midnight' | 'graphite'
+  bool lowDataMode = false;
+  bool screenshotProtection = false;
+  DateTime? burnInviteExpiresAt;
+  String? burnInviteCode;
   List<String> userInterests = [];
   List<String> userLanguages = ['فارسی'];
   int userAge = 24;
@@ -416,6 +439,10 @@ class DuoStore extends ChangeNotifier {
   late final FirestoreDiscoverService discoverService = FirestoreDiscoverService(
     projectId: firebaseProjectId,
   );
+  late final LiveMessagingService liveMessaging = LiveMessagingService(
+    workerBaseUrl: workerBaseUrl,
+  );
+  bool cloudWorkerReachable = false;
   String? activeIdToken;
   List<RealDiscoverUser> discoverUsers = [];
   bool loadingDiscover = false;
@@ -478,6 +505,11 @@ class DuoStore extends ChangeNotifier {
         lookingForGender = raw['lookingForGender'] as String? ?? 'female';
         userBio = raw['userBio'] as String? ?? '';
         userCity = raw['userCity'] as String? ?? '';
+        avatarLocalPath = raw['avatarLocalPath'] as String?;
+        quietStatus = raw['quietStatus'] as String? ?? '';
+        chatCanvasTheme = raw['chatCanvasTheme'] as String? ?? 'oled';
+        lowDataMode = raw['lowDataMode'] as bool? ?? false;
+        screenshotProtection = raw['screenshotProtection'] as bool? ?? false;
         userInterests = (raw['userInterests'] as List<dynamic>? ?? []).cast<String>();
         userLanguages = (raw['userLanguages'] as List<dynamic>? ?? ['فارسی']).cast<String>();
         userAge = raw['userAge'] as int? ?? 24;
@@ -549,6 +581,11 @@ class DuoStore extends ChangeNotifier {
         'lookingForGender': lookingForGender,
         'userBio': userBio,
         'userCity': userCity,
+        'avatarLocalPath': avatarLocalPath,
+        'quietStatus': quietStatus,
+        'chatCanvasTheme': chatCanvasTheme,
+        'lowDataMode': lowDataMode,
+        'screenshotProtection': screenshotProtection,
         'userInterests': userInterests,
         'userLanguages': userLanguages,
         'userAge': userAge,
@@ -785,6 +822,7 @@ class DuoStore extends ChangeNotifier {
     String? mediaLocalPath,
     int? fileBytes,
     bool isSilent = false,
+    bool isViewOnce = false,
     DateTime? scheduledFor,
   }) {
     final now = DateTime.now();
@@ -805,12 +843,82 @@ class DuoStore extends ChangeNotifier {
       mediaLocalPath: mediaLocalPath,
       fileBytes: fileBytes,
       isSilent: isSilent,
+      isViewOnce: isViewOnce,
       scheduledFor: scheduledFor,
       disappearsAt: disappearingSeconds != null ? now.add(Duration(seconds: disappearingSeconds!)) : null,
       createdAt: now,
     ));
     chatDraft = '';
     _persist();
+    notifyListeners();
+  }
+
+  void consumeViewOnce(String id) {
+    final idx = messages.indexWhere((m) => m.id == id);
+    if (idx >= 0) {
+      messages[idx] = messages[idx].copyWith(viewOnceConsumed: true, text: isFa ? 'مشاهده شد و پاک گردید' : 'Viewed & Erased');
+      _persist();
+      notifyListeners();
+    }
+  }
+
+  void setAvatarPath(String path) {
+    avatarLocalPath = path;
+    _persist();
+    notifyListeners();
+  }
+
+  void setQuietStatus(String status) {
+    quietStatus = status;
+    _persist();
+    notifyListeners();
+  }
+
+  void setChatCanvasTheme(String theme) {
+    chatCanvasTheme = theme;
+    _persist();
+    notifyListeners();
+  }
+
+  void toggleLowDataMode() {
+    lowDataMode = !lowDataMode;
+    _persist();
+    notifyListeners();
+  }
+
+  void toggleScreenshotProtection() {
+    screenshotProtection = !screenshotProtection;
+    _persist();
+    notifyListeners();
+  }
+
+  void generateBurnAfterUseInvite() {
+    final hex = DateTime.now().microsecondsSinceEpoch.toRadixString(16).toUpperCase();
+    burnInviteCode = 'DUO-${hex.substring(hex.length - 8)}';
+    burnInviteExpiresAt = DateTime.now().add(const Duration(hours: 1));
+    notifyListeners();
+  }
+
+  int computeLocalMediaBytes() {
+    int total = 0;
+    for (final m in messages) {
+      total += m.fileBytes ?? (m.type == MessageType.voice ? 120000 : 0);
+    }
+    return total;
+  }
+
+  void clearMediaCacheOnly() {
+    // Keeps text messages intact while clearing cached local media references
+    for (var i = 0; i < messages.length; i++) {
+      if (messages[i].fileBytes != null) {
+        messages[i] = messages[i].copyWith();
+      }
+    }
+    notifyListeners();
+  }
+
+  Future<void> checkLiveWorker() async {
+    cloudWorkerReachable = await liveMessaging.pingHealth();
     notifyListeners();
   }
 

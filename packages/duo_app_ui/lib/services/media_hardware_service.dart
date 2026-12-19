@@ -135,6 +135,21 @@ class MediaHardwareService {
     await _player.stop();
   }
 
+  /// Picks a real photo from Gallery (Android/iOS) or File Explorer (Windows/macOS/Linux).
+  Future<String?> pickRealImage() async {
+    try {
+      if (Platform.isAndroid || Platform.isIOS) {
+        final x = await _imagePicker.pickImage(source: ImageSource.gallery, imageQuality: 82);
+        return x?.path;
+      }
+      const group = XTypeGroup(label: 'images', extensions: ['jpg', 'jpeg', 'png', 'webp']);
+      final XFile? file = await openFile(acceptedTypeGroups: [group]);
+      return file?.path;
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// Opens the REAL OS File Manager (official Flutter file_selector) and validates the 100 MB cap.
   Future<PickedFileResult?> pickRealFile() async {
     final XFile? file = await openFile();

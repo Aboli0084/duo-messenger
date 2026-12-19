@@ -40,9 +40,11 @@ class _MessengerScreenState extends State<MessengerScreen> {
   int _voiceSeconds = 0;
   Timer? _voiceTimer;
 
-  // Voice playback speed state
+  // Voice playback speed & View-Once state
   double _playbackSpeed = 1.0;
   String? _playingVoiceId;
+  bool _viewOnceMode = false;
+  bool _pulseGlow = false;
 
   @override
   void initState() {
@@ -74,6 +76,7 @@ class _MessengerScreenState extends State<MessengerScreen> {
   void _sendText() {
     final text = _composer.text.trim();
     if (text.isEmpty) return;
+    HapticFeedback.lightImpact();
     if (_editingMsg != null) {
       widget.store.editMessage(_editingMsg!.id, text);
       setState(() {
@@ -89,12 +92,22 @@ class _MessengerScreenState extends State<MessengerScreen> {
       replyToId: _replyingTo?.id,
       replyPreview: _replyingTo?.text,
       isSilent: _silentMode,
+      isViewOnce: _viewOnceMode,
     );
     setState(() {
       _replyingTo = null;
+      _viewOnceMode = false;
       _composer.clear();
     });
     _scrollToBottom();
+  }
+
+  void _triggerSilentPulse() {
+    HapticFeedback.heavyImpact();
+    setState(() => _pulseGlow = true);
+    Future<void>.delayed(const Duration(milliseconds: 900), () {
+      if (mounted) setState(() => _pulseGlow = false);
+    });
   }
 
   Future<void> _startVoiceRecord() async {
@@ -272,7 +285,42 @@ class _MessengerScreenState extends State<MessengerScreen> {
             ? DuoStrings.t('status_p2p', store.locale)
             : DuoStrings.t('status_offline_queue', store.locale));
 
-    return Scaffold(
+    return KeyboardListener(
+      focusNode: FocusNode(),
+      onKeyEvent: (event) {
+        if (event is KeyDownEvent) {
+          if (event.logicalKey == LogicalKeyboardKey.escape) {
+            setState(() {
+              _replyingTo = null;
+              _editingMsg = null;
+              _searchOpen = false;
+              _searchQuery = '';
+            });
+          } else if (event.logicalKey == LogicalKeyboardKey.arrowUp && _composer.text.isEmpty) {
+            final lastMine = store.messages.lastWhere(
+              (m) => m.senderUid == 'me' && m.type == MessageType.text,
+              orElse: () => ChatMessageItem(
+                id: '',
+                senderUid: '',
+                type: MessageType.text,
+                state: MessageState.sent,
+                text: '',
+                createdAt: DateTime.now(),
+              ),
+            );
+            if (lastMine.id.isNotEmpty) {
+              setState(() {
+                _editingMsg = lastMine;
+                _composer.text = lastMine.text;
+              });
+            }
+          }
+        }
+      },
+      child: Scaffold(
+      backgroundColor: store.chatCanvasTheme == 'midnight'
+          ? const Color(0xFF070B14)
+          : (store.chatCanvasTheme == 'graphite' ? const Color(0xFF0E0F12) : null),
       appBar: AppBar(
         toolbarHeight: 68,
         titleSpacing: 14,
@@ -308,6 +356,11 @@ class _MessengerScreenState extends State<MessengerScreen> {
           ],
         ),
         actions: [
+          IconButton(
+            tooltip: isFa ? 'لمس هم‌زمان (Pulse)' : 'Silent Pulse',
+            icon: Icon(Icons.touch_app_outlined, color: _pulseGlow ? DuoColors.rose : null),
+            onPressed: _triggerSilentPulse,
+          ),
           IconButton(
             tooltip: isFa ? 'جستجو در پیام‌ها' : 'Search Messages',
             icon: Icon(_searchOpen ? Icons.close_rounded : Icons.search_rounded),
@@ -426,40 +479,20 @@ class _MessengerScreenState extends State<MessengerScreen> {
                   ),
                 ),
 
-              // Messages List
+              // Messages List (Clean, zero AI explanatory clutter)
               Expanded(
                 child: filtered.isEmpty
                     ? Center(
-                        child: Padding(
-                          padding: const EdgeInsets.all(28),
-                          child: Container(
-                            padding: const EdgeInsets.all(24),
-                            constraints: const BoxConstraints(maxWidth: 380),
-                            decoration: BoxDecoration(
-                              color: Theme.of(context).colorScheme.surface.withValues(alpha: 0.92),
-                              borderRadius: BorderRadius.circular(24),
-                              border: Border.all(color: Theme.of(context).dividerColor),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const DuoLogo(size: 52),
+                            const SizedBox(height: 12),
+                            Text(
+                              isFa ? 'گفتگوی خصوصی آماده است' : 'Private chat ready',
+                              style: const TextStyle(fontSize: 14, color: DuoColors.darkInkMuted, fontWeight: FontWeight.w500),
                             ),
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                const Icon(Icons.verified_user_outlined, size: 42, color: DuoColors.emerald),
-                                const SizedBox(height: 12),
-                                Text(
-                                  DuoStrings.t('e2ee_badge', store.locale),
-                                  style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
-                                ),
-                                const SizedBox(height: 6),
-                                Text(
-                                  isFa
-                                      ? 'پیام‌های متنی، صوتی، ویدیوی دایره‌ای و فایل‌های تا ۱۰۰ مگابایت روی دستگاه رمزنگاری و به‌صورت مستقیم P2P ارسال می‌شوند.'
-                                      : 'Text, voice notes, round videos, and files up to 100 MB are encrypted on-device and routed P2P-first.',
-                                  textAlign: TextAlign.center,
-                                  style: Theme.of(context).textTheme.bodySmall,
-                                ),
-                              ],
-                            ),
-                          ),
+                          ],
                         ),
                       )
                     : ListView.builder(
@@ -468,6 +501,7 @@ class _MessengerScreenState extends State<MessengerScreen> {
                         itemCount: filtered.length,
                         itemBuilder: (context, i) {
                           final msg = filtered[i];
+                          final prevSame = i > 0 && filtered[i - 1].senderUid == msg.senderUid;
                           final showDateSep = i == 0 ||
                               filtered[i - 1].createdAt.day != msg.createdAt.day ||
                               filtered[i - 1].createdAt.month != msg.createdAt.month;
@@ -476,20 +510,12 @@ class _MessengerScreenState extends State<MessengerScreen> {
                               if (showDateSep)
                                 Padding(
                                   padding: const EdgeInsets.symmetric(vertical: 10),
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                                    decoration: BoxDecoration(
-                                      color: Theme.of(context).colorScheme.surface.withValues(alpha: 0.85),
-                                      borderRadius: BorderRadius.circular(99),
-                                      border: Border.all(color: Theme.of(context).dividerColor),
-                                    ),
-                                    child: Text(
-                                      DuoStrings.formatDate(msg.createdAt, store.locale, store.calendar),
-                                      style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
-                                    ),
+                                  child: Text(
+                                    DuoStrings.formatDate(msg.createdAt, store.locale, store.calendar),
+                                    style: const TextStyle(fontSize: 11, color: DuoColors.darkInkMuted, fontWeight: FontWeight.w600),
                                   ),
                                 ),
-                              _buildMessageTile(msg, isDark, isFa),
+                              _buildMessageTile(msg, isDark, isFa, prevSame: prevSame),
                             ],
                           );
                         },
@@ -540,10 +566,11 @@ class _MessengerScreenState extends State<MessengerScreen> {
           ),
         ],
       ),
+    ),
     );
   }
 
-  Widget _buildMessageTile(ChatMessageItem msg, bool isDark, bool isFa) {
+  Widget _buildMessageTile(ChatMessageItem msg, bool isDark, bool isFa, {bool prevSame = false}) {
     final isMe = msg.senderUid == 'me';
     final bubbleColor = isMe
         ? (isDark ? DuoColors.darkBubbleMe : DuoColors.lightBubbleMe)
@@ -689,41 +716,54 @@ class _MessengerScreenState extends State<MessengerScreen> {
       );
     }
 
-    return GestureDetector(
-      onLongPress: () => _showMessageActions(msg),
-      onSecondaryTap: () => _showMessageActions(msg),
-      child: Align(
-        alignment: isMe ? AlignmentDirectional.centerEnd : AlignmentDirectional.centerStart,
-        child: Column(
-          crossAxisAlignment: isMe ? CrossAxisAlignment.end : CrossAxisAlignment.start,
-          children: [
-            if (msg.type == MessageType.roundVideo)
-              Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: content)
-            else
-              Container(
-                constraints: const BoxConstraints(maxWidth: 420),
-                margin: const EdgeInsets.symmetric(vertical: 4),
-                padding: const EdgeInsets.fromLTRB(15, 11, 15, 8),
-                decoration: BoxDecoration(
-                  gradient: isMe ? DuoColors.outgoingBubbleGradient : null,
-                  color: isMe ? null : bubbleColor,
-                  borderRadius: BorderRadius.only(
-                    topLeft: const Radius.circular(22),
-                    topRight: const Radius.circular(22),
-                    bottomLeft: Radius.circular(isMe ? 22 : 6),
-                    bottomRight: Radius.circular(isMe ? 6 : 22),
+    return Dismissible(
+      key: ValueKey('swipe-${msg.id}'),
+      direction: DismissDirection.horizontal,
+      confirmDismiss: (_) async {
+        HapticFeedback.lightImpact();
+        setState(() => _replyingTo = msg);
+        return false;
+      },
+      background: const Align(
+        alignment: AlignmentDirectional.centerStart,
+        child: Padding(padding: EdgeInsets.symmetric(horizontal: 16), child: Icon(Icons.reply_rounded, size: 18)),
+      ),
+      secondaryBackground: const Align(
+        alignment: AlignmentDirectional.centerEnd,
+        child: Padding(padding: EdgeInsets.symmetric(horizontal: 16), child: Icon(Icons.reply_rounded, size: 18)),
+      ),
+      child: GestureDetector(
+        onDoubleTap: () {
+          HapticFeedback.selectionClick();
+          widget.store.toggleReaction(msg.id, '❤️');
+        },
+        onTap: msg.isViewOnce && !msg.viewOnceConsumed
+            ? () => widget.store.consumeViewOnce(msg.id)
+            : null,
+        onLongPress: () => _showMessageActions(msg),
+        onSecondaryTap: () => _showMessageActions(msg),
+        child: Align(
+          alignment: isMe ? AlignmentDirectional.centerEnd : AlignmentDirectional.centerStart,
+          child: Column(
+            crossAxisAlignment: isMe ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+            children: [
+              if (msg.type == MessageType.roundVideo)
+                Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: content)
+              else
+                Container(
+                  constraints: const BoxConstraints(maxWidth: 420),
+                  margin: EdgeInsets.only(top: prevSame ? 2 : 6, bottom: 2),
+                  padding: const EdgeInsets.fromLTRB(14, 10, 14, 7),
+                  decoration: BoxDecoration(
+                    color: isMe ? (isDark ? DuoColors.darkAccentBlue : Colors.black) : bubbleColor,
+                    borderRadius: BorderRadius.only(
+                      topLeft: Radius.circular(isMe ? 20 : (prevSame ? 6 : 20)),
+                      topRight: Radius.circular(isMe ? (prevSame ? 6 : 20) : 20),
+                      bottomLeft: Radius.circular(isMe ? 20 : 6),
+                      bottomRight: Radius.circular(isMe ? 6 : 20),
+                    ),
+                    border: isMe ? null : Border.all(color: Theme.of(context).dividerColor, width: 0.7),
                   ),
-                  border: isMe ? null : Border.all(color: Theme.of(context).dividerColor),
-                  boxShadow: isMe
-                      ? [
-                          BoxShadow(
-                            color: DuoColors.darkAccent.withValues(alpha: 0.22),
-                            blurRadius: 16,
-                            offset: const Offset(0, 6),
-                          ),
-                        ]
-                      : null,
-                ),
                 child: DefaultTextStyle.merge(
                   style: TextStyle(color: isMe ? Colors.white : null),
                   child: Column(
@@ -792,6 +832,7 @@ class _MessengerScreenState extends State<MessengerScreen> {
           ],
         ),
       ),
+    ),
     );
   }
 
@@ -907,13 +948,17 @@ class _MessengerScreenState extends State<MessengerScreen> {
                 onTap: _sendText,
                 borderRadius: BorderRadius.circular(999),
                 child: Container(
-                  width: 40,
-                  height: 40,
-                  decoration: const BoxDecoration(
-                    gradient: DuoColors.brandGradient,
+                  width: 38,
+                  height: 38,
+                  decoration: BoxDecoration(
+                    color: Theme.of(context).brightness == Brightness.dark ? Colors.white : Colors.black,
                     shape: BoxShape.circle,
                   ),
-                  child: const Icon(Icons.arrow_upward_rounded, color: Colors.white, size: 20),
+                  child: Icon(
+                    Icons.arrow_upward_rounded,
+                    color: Theme.of(context).brightness == Brightness.dark ? Colors.black : Colors.white,
+                    size: 19,
+                  ),
                 ),
               ),
             ],
