@@ -137,15 +137,16 @@ class MediaHardwareService {
 
   /// Opens the REAL OS File Manager and validates the 100 MB size cap.
   Future<PickedFileResult?> pickRealFile() async {
-    final result = await FilePicker.platform.pickFiles(withData: false);
-    if (result == null || result.files.isEmpty) return null;
-    final f = result.files.first;
+    final files = await FilePicker.platform.pickFiles(withData: false);
+    if (files.isEmpty) return null;
+    final f = files.first;
     final path = f.path;
     if (path == null) return null;
-    if (f.size > maxFileBytes) {
-      return PickedFileResult(name: f.name, path: path, sizeBytes: f.size, error: 'FILE_TOO_LARGE');
+    final sizeBytes = File(path).existsSync() ? File(path).lengthSync() : 0;
+    if (sizeBytes > maxFileBytes) {
+      return PickedFileResult(name: f.name, path: path, sizeBytes: sizeBytes, error: 'FILE_TOO_LARGE');
     }
-    return PickedFileResult(name: f.name, path: path, sizeBytes: f.size);
+    return PickedFileResult(name: f.name, path: path, sizeBytes: sizeBytes);
   }
 
   /// Opens the REAL device camera to record a Round Video (<= 60s) on Android/iOS,
@@ -162,8 +163,8 @@ class MediaHardwareService {
         );
         return xfile?.path;
       } else {
-        final res = await FilePicker.platform.pickFiles(type: FileType.video);
-        return res?.files.first.path;
+        final files = await FilePicker.platform.pickFiles(type: FileType.video);
+        return files.isEmpty ? null : files.first.path;
       }
     } catch (_) {
       return null;
