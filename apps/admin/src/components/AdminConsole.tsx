@@ -36,9 +36,24 @@ interface SupportTicket {
   priority: 'critical' | 'high' | 'normal';
   status: 'open' | 'in_progress' | 'resolved';
   diagnosticsOptIn: boolean;
+  reportedMessage?: string;
+  reportedMediaUrl?: string;
+  reportedMediaType?: 'image' | 'video';
+}
+
+interface LiveUserRecord {
+  uid: string;
+  displayName: string;
+  username: string;
+  gender: string;
+  age: number;
+  approxCity: string;
+  hidden: boolean;
+  inviteCode: string;
 }
 
 const WORKER_HEALTH_URL = 'https://duo-secondary-api.abolfazleking00.workers.dev/v1/health';
+const FIRESTORE_BASE = 'https://firestore.googleapis.com/v1/projects/duo-messenger-ea523/databases/(default)/documents';
 
 export default function AdminConsole() {
   const [section, setSection] = useState<SectionId>('overview');
@@ -85,6 +100,92 @@ export default function AdminConsole() {
   const [newProvName, setNewProvName] = useState('');
   const [newProvEndpoint, setNewProvEndpoint] = useState('');
   const [userSearch, setUserSearch] = useState('');
+
+  // Live Firebase Database Connection (session-only in admin browser, zero hardcoded secrets)
+  const [fbApiKey, setFbApiKey] = useState('');
+  const [fbEmail, setFbEmail] = useState('');
+  const [fbPassword, setFbPassword] = useState('');
+  const [fbIdToken, setFbIdToken] = useState<string | null>(null);
+  const [fbStatus, setFbStatus] = useState<string>('');
+  const [fbLoading, setFbLoading] = useState(false);
+  const [liveUsers, setLiveUsers] = useState<LiveUserRecord[]>([]);
+
+  const fetchLiveUsers = async (token: string) => {
+    try {
+      const res = await fetch(`${FIRESTORE_BASE}:runQuery`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          structuredQuery: {
+            from: [{ collectionId: 'public_profiles' }],
+            where: {
+              fieldFilter: {
+                field: { fieldPath: 'hidden' },
+                op: 'EQUAL',
+                value: { booleanValue: false },
+              },
+            },
+            limit: 50,
+          },
+        }),
+      });
+      if (!res.ok) return;
+      const rows = (await res.json()) as Array<{ document?: { fields?: Record<string, { stringValue?: string; integerValue?: string; booleanValue?: boolean }> } }>;
+      const parsed: LiveUserRecord[] = [];
+      for (const r of rows) {
+        const f = r.document?.fields;
+        if (!f || !f.uid?.stringValue) continue;
+        parsed.push({
+          uid: f.uid.stringValue,
+          displayName: f.displayName?.stringValue ?? 'DUO Member',
+          username: f.username?.stringValue ?? 'user',
+          gender: f.gender?.stringValue ?? 'male',
+          age: Number(f.age?.integerValue ?? 18),
+          approxCity: f.approxCity?.stringValue ?? '',
+          hidden: Boolean(f.hidden?.booleanValue ?? false),
+          inviteCode: f.inviteCode?.stringValue ?? '',
+        });
+      }
+      setLiveUsers(parsed);
+    } catch {
+      // handled silently
+    }
+  };
+
+  const connectLiveFirebase = async () => {
+    if (!fbApiKey.trim() || !fbEmail.trim() || !fbPassword) {
+      setFbStatus(isFa ? 'ایمیل، رمز عبور و کلید وب فایربیس را وارد کنید.' : 'Enter email, password & Firebase Web API Key.');
+      return;
+    }
+    setFbLoading(true);
+    setFbStatus('');
+    try {
+      const res = await fetch(
+        `https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${encodeURIComponent(fbApiKey.trim())}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email: fbEmail.trim(), password: fbPassword, returnSecureToken: true }),
+        }
+      );
+      const data = (await res.json()) as { idToken?: string; error?: { message?: string } };
+      if (!res.ok || !data.idToken) {
+        setFbStatus(data.error?.message ?? (isFa ? 'ورود ناموفق بود' : 'Sign-in failed'));
+      } else {
+        setFbIdToken(data.idToken);
+        setFbStatus(isFa ? 'متصل به دیتابیس زنده فایربیس ✓' : 'Connected to live Firestore ✓');
+        pushAudit('ADMIN_FIRESTORE_CONNECT', fbEmail.trim());
+        await fetchLiveUsers(data.idToken);
+      }
+    } catch {
+      setFbStatus(isFa ? 'خطای شبکه در اتصال به فایربیس' : 'Network error connecting to Firebase');
+    } finally {
+      setFbLoading(false);
+    }
+  };
 
   const caps = RBAC_MATRIX[role];
   const isFa = locale === 'fa';
@@ -236,10 +337,10 @@ export default function AdminConsole() {
           <section className="space-y-6">
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
               {[
+                { label: isFa ? 'کاربران زنده در دیتابیس' : 'Live Registered Users', value: fbIdToken ? String(liveUsers.length) : (isFa ? 'نیاز به اتصال' : 'Sign in'), note: fbIdToken ? (isFa ? 'خوانده‌شده مستقیم از Firestore' : 'Fetched live from Firestore') : (isFa ? 'از تب «کاربران» متصل شوید' : 'Connect in Users tab') },
                 { label: isFa ? 'پروژه Firebase فعال' : 'Active Firebase Project', value: 'duo-messenger-ea523', note: isFa ? 'Auth + Firestore Rules آنلاین' : 'Auth + Firestore Rules Live' },
                 { label: isFa ? 'دیتابیس صف کلودفلر' : 'Cloudflare D1 Queue', value: 'duo-db (WEUR)', note: isFa ? '۱۶ جدول مهاجرت‌شده' : '16 tables migrated' },
-                { label: isFa ? 'حالت تعمیرات' : 'Maintenance Mode', value: maintenanceMode ? 'ON' : 'OFF', note: isFa ? 'کنترل سراسری اپ‌ها' : 'Global client gate' },
-                { label: isFa ? 'تیکت‌های پشتیبانی باز' : 'Open Support Tickets', value: String(tickets.filter((t) => t.status !== 'resolved').length), note: isFa ? 'فقط با لاگ رضایت‌محور' : 'Opt-in diagnostics only' },
+                { label: isFa ? 'تیکت‌ها و گزارش‌های باز' : 'Open Reports & Tickets', value: String(tickets.filter((t) => t.status !== 'resolved').length), note: isFa ? 'فقط موارد گزارش‌شده توسط کاربر' : 'User-consented evidence only' },
               ].map((card) => (
                 <div key={card.label} className="rounded-3xl border border-borderSubtle bg-surface p-5">
                   <div className="text-xs text-inkMuted">{card.label}</div>
@@ -378,70 +479,192 @@ export default function AdminConsole() {
         )}
 
         {section === 'users' && (
-          <section className="rounded-3xl border border-borderSubtle bg-surface p-6 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <h2 className="text-base font-bold">
-                {isFa ? 'مدیریت حساب‌ها، دستگاه‌ها و روابط ۱-به-۱' : 'Accounts, Devices & 1-to-1 Relationships'}
-              </h2>
-              <input
-                value={userSearch}
-                onChange={(e) => setUserSearch(e.target.value)}
-                placeholder={isFa ? 'جستجو با UID یا ایمیل...' : 'Search by UID or email...'}
-                className="rounded-full bg-surfaceMuted border border-borderSubtle px-4 py-2 text-xs w-64"
-              />
+          <section className="space-y-5">
+            {/* Live Firebase Auth Connection Bar */}
+            <div className="rounded-3xl border border-borderSubtle bg-surface p-6 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-base font-bold">
+                    {isFa ? 'اتصال زنده به دیتابیس کاربران (Firestore)' : 'Live Firestore User Directory'}
+                  </h2>
+                  <p className="text-xs text-inkMuted">
+                    {isFa
+                      ? 'برای مشاهده تعداد واقعی کاربران ثبت‌نام‌شده و جزئیات پروفایل‌ها، با اکانت تاییدشده خود وارد شوید.'
+                      : 'Sign in with your verified Firebase account to query live registered profiles from Firestore.'}
+                  </p>
+                </div>
+                {fbIdToken && (
+                  <button
+                    onClick={() => fetchLiveUsers(fbIdToken)}
+                    className="rounded-full border border-ok/40 bg-ok/10 text-ok px-4 py-1.5 text-xs font-semibold"
+                  >
+                    {isFa ? `بروزرسانی لیست (${liveUsers.length} کاربر)` : `Refresh (${liveUsers.length} users)`}
+                  </button>
+                )}
+              </div>
+
+              {!fbIdToken && (
+                <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
+                  <input
+                    value={fbEmail}
+                    onChange={(e) => setFbEmail(e.target.value)}
+                    placeholder={isFa ? 'ایمیل اکانت فایربیس' : 'Firebase Email'}
+                    className="rounded-2xl bg-surfaceMuted border border-borderSubtle px-4 py-2.5 text-xs"
+                  />
+                  <input
+                    type="password"
+                    value={fbPassword}
+                    onChange={(e) => setFbPassword(e.target.value)}
+                    placeholder={isFa ? 'رمز عبور' : 'Password'}
+                    className="rounded-2xl bg-surfaceMuted border border-borderSubtle px-4 py-2.5 text-xs"
+                  />
+                  <input
+                    type="password"
+                    value={fbApiKey}
+                    onChange={(e) => setFbApiKey(e.target.value)}
+                    placeholder="Firebase Web API Key (AIza...)"
+                    className="rounded-2xl bg-surfaceMuted border border-borderSubtle px-4 py-2.5 text-xs font-mono"
+                  />
+                  <button
+                    onClick={connectLiveFirebase}
+                    disabled={fbLoading}
+                    className="rounded-full bg-gradient-to-r from-[#FF5E7E] to-[#FF8A65] text-white font-semibold text-xs px-5 py-2.5 disabled:opacity-50"
+                  >
+                    {fbLoading ? (isFa ? 'در حال اتصال...' : 'Connecting...') : (isFa ? 'اتصال و دریافت کاربران' : 'Connect & Load Users')}
+                  </button>
+                </div>
+              )}
+              {fbStatus && <div className="text-xs text-ok font-medium">{fbStatus}</div>}
             </div>
-            <p className="text-xs text-inkMuted">
-              {isFa
-                ? 'کنترل وضعیت تایید ایمیل، تعداد دستگاه‌های مجاز (حداکثر ۱ گوشی + ۱ دسکتاپ)، وضعیت رابطه فعال، تعلیق/بازگردانی حساب و لغو نشست‌ها.'
-                : 'Inspect email verification, device enrollment (max 1 phone + 1 desktop), active relationship lock, suspend/restore, and session revocation.'}
-            </p>
-            <div className="flex flex-wrap gap-2">
-              <button
-                onClick={() => pushAudit('REVOKE_USER_SESSIONS', userSearch || 'selected-uid')}
-                className="rounded-full border border-warn/40 bg-warn/10 text-warn px-4 py-2 text-xs font-semibold"
-              >
-                {isFa ? 'لغو تمام نشست‌های کاربر' : 'Revoke User Sessions'}
-              </button>
-              <button
-                onClick={() => pushAudit('SUSPEND_ACCOUNT', userSearch || 'selected-uid')}
-                className="rounded-full border border-danger/40 bg-danger/10 text-danger px-4 py-2 text-xs font-semibold"
-              >
-                {isFa ? 'تعلیق موقت حساب' : 'Suspend Account'}
-              </button>
+
+            {/* Live Users Table */}
+            <div className="rounded-3xl border border-borderSubtle bg-surface p-6 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <h3 className="text-sm font-bold">
+                  {isFa ? `فهرست کاربران واقعی (${liveUsers.length})` : `Real Users (${liveUsers.length})`}
+                </h3>
+                <input
+                  value={userSearch}
+                  onChange={(e) => setUserSearch(e.target.value)}
+                  placeholder={isFa ? 'جستجو با نام، @username یا شهر...' : 'Search name, @username, city...'}
+                  className="rounded-full bg-surfaceMuted border border-borderSubtle px-4 py-2 text-xs w-64"
+                />
+              </div>
+
+              {liveUsers.length === 0 ? (
+                <div className="rounded-2xl border border-borderSubtle bg-surfaceMuted/40 p-6 text-center text-xs text-inkMuted">
+                  {fbIdToken
+                    ? (isFa ? 'هیچ پروفایل عمومی فعالی در دیتابیس یافت نشد.' : 'No active public profiles found.')
+                    : (isFa ? 'ابتدا در کادر بالا به دیتابیس زنده متصل شوید تا کاربران نمایش داده شوند.' : 'Connect above to load live users.')}
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-xs text-start">
+                    <thead className="text-inkMuted border-b border-borderSubtle">
+                      <tr>
+                        <th className="py-2.5 text-start">{isFa ? 'نام و نام کاربری' : 'Name & Handle'}</th>
+                        <th className="py-2.5 text-start">{isFa ? 'جنسیت / سن' : 'Gender / Age'}</th>
+                        <th className="py-2.5 text-start">{isFa ? 'شهر' : 'City'}</th>
+                        <th className="py-2.5 text-start">{isFa ? 'کد دعوت' : 'Invite Code'}</th>
+                        <th className="py-2.5 text-start">{isFa ? 'عملیات' : 'Actions'}</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-borderSubtle/60">
+                      {liveUsers
+                        .filter((u) => {
+                          const q = userSearch.trim().toLowerCase();
+                          if (!q) return true;
+                          return (
+                            u.displayName.toLowerCase().includes(q) ||
+                            u.username.toLowerCase().includes(q) ||
+                            u.approxCity.toLowerCase().includes(q) ||
+                            u.uid.toLowerCase().includes(q)
+                          );
+                        })
+                        .map((u) => (
+                          <tr key={u.uid}>
+                            <td className="py-3">
+                              <div className="font-bold text-sm">{u.displayName}</div>
+                              <div className="text-inkMuted">@{u.username} • <span className="font-mono">{u.uid.slice(0, 8)}</span></div>
+                            </td>
+                            <td className="py-3">
+                              {u.gender === 'female' ? (isFa ? 'خانم' : 'Woman') : (isFa ? 'آقا' : 'Man')} • {u.age}
+                            </td>
+                            <td className="py-3">{u.approxCity || '—'}</td>
+                            <td className="py-3 font-mono">{u.inviteCode || '—'}</td>
+                            <td className="py-3">
+                              <button
+                                onClick={() => pushAudit('SUSPEND_ACCOUNT', u.uid)}
+                                className="rounded-full border border-danger/40 bg-danger/10 text-danger px-3 py-1 text-[11px] font-semibold"
+                              >
+                                {isFa ? 'تعلیق' : 'Suspend'}
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </div>
           </section>
         )}
 
         {section === 'moderation' && (
           <section className="rounded-3xl border border-borderSubtle bg-surface p-6 space-y-4">
-            <h2 className="text-base font-bold">
-              {isFa ? 'مرکز پشتیبانی و نظارت ایمنی Discover' : 'Support Tickets & Discover Moderation'}
-            </h2>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-base font-bold">
+                  {isFa ? 'مرکز پشتیبانی و بررسی گزارش‌های تخلف (شواهد ارسالی کاربر)' : 'Support Tickets & Reported Evidence Review'}
+                </h2>
+                <p className="text-xs text-inkMuted mt-1">
+                  {isFa
+                    ? 'چت‌های خصوصی کاربران رمزنگاری سرتاسری (E2EE) هستند و قابل مشاهده نیستند. فقط پیام‌ها، عکس‌ها یا ویدیوهایی که کاربر در گزارش تخلف یا تیکت پشتیبانی با رضایت ارسال کرده اینجا نمایش داده می‌شوند.'
+                    : 'Private E2EE chats are never readable. Only messages, photos, or videos explicitly submitted in a Safety Report or Support Ticket appear here.'}
+                </p>
+              </div>
+            </div>
             <div className="space-y-3">
               {tickets.map((t) => (
-                <div key={t.id} className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-borderSubtle bg-surfaceMuted/60 p-4">
-                  <div>
-                    <div className="text-sm font-semibold">
-                      {t.id} • {t.category}
+                <div key={t.id} className="rounded-2xl border border-borderSubtle bg-surfaceMuted/60 p-4 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <div className="text-sm font-semibold">
+                        {t.id} • {t.category}
+                      </div>
+                      <div className="text-xs text-inkMuted">
+                        User: {t.user} • Priority: {t.priority} • Diagnostics Opt-In: {t.diagnosticsOptIn ? 'Yes' : 'No'}
+                      </div>
                     </div>
-                    <div className="text-xs text-inkMuted">
-                      User: {t.user} • Priority: {t.priority} • Diagnostics Opt-In: {t.diagnosticsOptIn ? 'Yes' : 'No'}
+                    <div className="flex items-center gap-2">
+                      <span className="rounded-full border border-borderSubtle px-3 py-1 text-xs">{t.status}</span>
+                      {t.status !== 'resolved' && (
+                        <button
+                          onClick={() => {
+                            setTickets((prev) => prev.map((x) => (x.id === t.id ? { ...x, status: 'resolved' } : x)));
+                            pushAudit('RESOLVE_SUPPORT_TICKET', t.id);
+                          }}
+                          className="rounded-full bg-ok/15 border border-ok/30 text-ok px-3 py-1 text-xs font-semibold"
+                        >
+                          {isFa ? 'بستن تیکت' : 'Resolve'}
+                        </button>
+                      )}
                     </div>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <span className="rounded-full border border-borderSubtle px-3 py-1 text-xs">{t.status}</span>
-                    {t.status !== 'resolved' && (
-                      <button
-                        onClick={() => {
-                          setTickets((prev) => prev.map((x) => (x.id === t.id ? { ...x, status: 'resolved' } : x)));
-                          pushAudit('RESOLVE_SUPPORT_TICKET', t.id);
-                        }}
-                        className="rounded-full bg-ok/15 border border-ok/30 text-ok px-3 py-1 text-xs font-semibold"
-                      >
-                        {isFa ? 'بستن تیکت' : 'Resolve'}
-                      </button>
-                    )}
-                  </div>
+                  {t.reportedMessage && (
+                    <div className="rounded-xl bg-black/30 border border-borderSubtle p-3 text-xs">
+                      <span className="text-inkMuted">{isFa ? 'متن گزارش‌شده:' : 'Reported Evidence:'}</span> {t.reportedMessage}
+                    </div>
+                  )}
+                  {t.reportedMediaUrl && (
+                    <div className="pt-1">
+                      {t.reportedMediaType === 'video' ? (
+                        <video src={t.reportedMediaUrl} controls className="max-h-52 rounded-xl border border-borderSubtle" />
+                      ) : (
+                        <img src={t.reportedMediaUrl} alt="Reported evidence" className="max-h-52 rounded-xl border border-borderSubtle" />
+                      )}
+                    </div>
+                  )}
                 </div>
               ))}
             </div>

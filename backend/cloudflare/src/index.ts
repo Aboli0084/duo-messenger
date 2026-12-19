@@ -9,6 +9,12 @@ const VALID_MESSAGE_TYPES = new Set([
   'location', 'reaction', 'edit', 'delete', 'couple_space',
 ]);
 
+const CORS_HEADERS: Record<string, string> = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+};
+
 function json(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data), {
     status,
@@ -16,6 +22,7 @@ function json(data: unknown, status = 200): Response {
       'Content-Type': 'application/json; charset=utf-8',
       'X-Content-Type-Options': 'nosniff',
       'Cache-Control': 'no-store',
+      ...CORS_HEADERS,
     },
   });
 }
@@ -121,6 +128,9 @@ export async function runRetentionCleanup(env: Env): Promise<{ expiredMessages: 
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
+    if (request.method === 'OPTIONS') {
+      return new Response(null, { status: 204, headers: CORS_HEADERS });
+    }
     const url = new URL(request.url);
     const path = url.pathname;
     const method = request.method;
