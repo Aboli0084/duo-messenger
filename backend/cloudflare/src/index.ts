@@ -83,7 +83,7 @@ export async function runRetentionCleanup(env: Env): Promise<{ expiredMessages: 
 
   const rows = expiredRows.results ?? [];
   for (const row of rows) {
-    if (row.r2_object_key) {
+    if (row.r2_object_key && env.MEDIA_BUCKET) {
       await env.MEDIA_BUCKET.delete(row.r2_object_key);
     }
   }
@@ -104,7 +104,9 @@ export async function runRetentionCleanup(env: Env): Promise<{ expiredMessages: 
 
   const backups = expiredBackupsRes.results ?? [];
   for (const b of backups) {
-    await env.MEDIA_BUCKET.delete(b.r2_object_key);
+    if (env.MEDIA_BUCKET) {
+      await env.MEDIA_BUCKET.delete(b.r2_object_key);
+    }
     await env.DB.prepare(`DELETE FROM backup_metadata WHERE id = ?`).bind(b.id).run();
   }
 
@@ -239,7 +241,7 @@ export default {
         .all<{ r2_object_key: string }>();
 
       for (const item of [...(queuedObjects.results ?? []), ...(sharedBackups.results ?? [])]) {
-        if (item.r2_object_key) {
+        if (item.r2_object_key && env.MEDIA_BUCKET) {
           await env.MEDIA_BUCKET.delete(item.r2_object_key);
         }
       }

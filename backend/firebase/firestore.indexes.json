@@ -33,13 +33,5 @@
         { "fieldPath": "priority", "order": "DESCENDING" }
       ]
     }
-  ],
-  "fieldOverrides": [
-    {
-      "collectionGroup": "signaling_sessions",
-      "fieldPath": "expiresAt",
-      "ttl": true,
-      "indexes": []
-    }
   ]
 }

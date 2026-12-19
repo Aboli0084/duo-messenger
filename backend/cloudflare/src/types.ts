@@ -17,7 +17,7 @@ export interface AuthClaims {
 
 export interface Env {
   DB: D1Database;
-  MEDIA_BUCKET: R2Bucket;
+  MEDIA_BUCKET?: R2Bucket;
   AUTH_JWT_SECRET: string;
   ADMIN_JWT_SECRET: string;
   ENVIRONMENT?: string;

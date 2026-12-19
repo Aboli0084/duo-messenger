@@ -983,7 +983,7 @@ class _MessengerScreenState extends State<MessengerScreen> {
                     type: MessageType.file,
                     text: 'DUO_Shared_Document.pdf',
                     fileName: 'DUO_Shared_Document.pdf',
-                    fileBytes: 4_820_000,
+                    fileBytes: 4820000,
                   );
                   _scrollToBottom();
                 },
@@ -1027,12 +1027,16 @@ class _MessengerScreenState extends State<MessengerScreen> {
               (300, isFa ? '۵ دقیقه' : '5 minutes'),
               (86400, isFa ? '۲۴ ساعت' : '24 hours'),
             ])
-              RadioListTile<int?>(
-                value: opt.$1,
-                groupValue: widget.store.disappearingSeconds,
+              ListTile(
+                leading: Icon(
+                  widget.store.disappearingSeconds == opt.$1
+                      ? Icons.radio_button_checked_rounded
+                      : Icons.radio_button_off_rounded,
+                  color: widget.store.disappearingSeconds == opt.$1 ? DuoColors.darkAccent : null,
+                ),
                 title: Text(opt.$2),
-                onChanged: (v) {
-                  widget.store.setDisappearingSeconds(v);
+                onTap: () {
+                  widget.store.setDisappearingSeconds(opt.$1);
                   Navigator.pop(ctx);
                 },
               ),

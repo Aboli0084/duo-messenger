@@ -8,12 +8,13 @@ crons = ["0 */6 * * *"]
 [[d1_databases]]
 binding = "DB"
 database_name = "duo-db"
-database_id = "00000000-0000-0000-0000-000000000000"
+database_id = "cfa5b0e0-5bbe-44df-85e2-838d2e464797"
 migrations_dir = "migrations"
 
-[[r2_buckets]]
-binding = "MEDIA_BUCKET"
-bucket_name = "duo-encrypted-blobs"
+# Uncomment after enabling R2 in Cloudflare Dashboard:
+# [[r2_buckets]]
+# binding = "MEDIA_BUCKET"
+# bucket_name = "duo-encrypted-blobs"
 
 [vars]
 ENVIRONMENT = "production"
