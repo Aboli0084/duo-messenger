@@ -3,9 +3,8 @@ import 'dart:io';
 import 'package:design_system/design_system.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_webrtc/flutter_webrtc.dart';
+import 'package:flutter_webrtc/flutter_webrtc.dart' hide MessageType;
 import 'package:localization/localization.dart';
-import 'package:path_provider/path_provider.dart';
 import 'package:shared_models/shared_models.dart';
 import '../services/media_hardware_service.dart';
 import '../state/duo_store.dart';
@@ -237,7 +236,7 @@ class _MessengerScreenState extends State<MessengerScreen> {
 
   Future<void> _openRoundVideoRecorder() async {
     final isFa = widget.store.isFa;
-    final permOk = await _hardware.ensureCallPermissions(video: true);
+    final permOk = await _hardware.ensureCameraAndMicPermissions();
     if (!mounted) return;
     if (!permOk) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -1338,7 +1337,7 @@ class _TelegramRoundVideoDialogState extends State<_TelegramRoundVideoDialog> {
 
       // Start real file recording when supported by platform
       try {
-        final dir = await getTemporaryDirectory();
+        final dir = Directory.systemTemp;
         final outPath = '${dir.path}${Platform.pathSeparator}duo_round_${DateTime.now().millisecondsSinceEpoch}.mp4';
         final rec = MediaRecorder();
         final videoTracks = stream.getVideoTracks();
