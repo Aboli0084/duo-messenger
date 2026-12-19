@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:localization/localization.dart';
 import '../services/media_hardware_service.dart';
 import '../state/duo_store.dart';
+import 'watch_together_screen.dart';
 
 /// Full Interactive Couple Space Hub — All 8 dedicated working modules backed by persistent DuoStore:
 /// 1) Shared Memories  2) Relationship Timeline  3) Moments & Countdowns  4) Shared Space Lists
@@ -26,6 +27,13 @@ class CoupleSpaceHubScreen extends StatelessWidget {
 
     final isFa = store.isFa;
     final items = [
+      (
+        Icons.theaters_rounded,
+        DuoColors.emerald,
+        isFa ? 'سینمای دونفره (Watch Together)' : 'Watch Together Cinema',
+        isFa ? 'پخش هم‌زمان فیلم آنلاین + تماس تصویری' : 'Synced online movie stream + call',
+        () => _open(context, WatchTogetherScreen(store: store)),
+      ),
       (
         Icons.photo_library_outlined,
         DuoColors.darkAccent,

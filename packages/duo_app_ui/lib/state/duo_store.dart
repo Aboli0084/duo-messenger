@@ -349,6 +349,22 @@ class DatePlan {
       );
 }
 
+class WatchPartyState {
+  final String url;
+  final bool playing;
+  final int positionSec;
+  final String updatedBy;
+  final int updatedAtMs;
+
+  const WatchPartyState({
+    required this.url,
+    required this.playing,
+    required this.positionSec,
+    required this.updatedBy,
+    required this.updatedAtMs,
+  });
+}
+
 class IncomingCallSignal {
   final String callId;
   final String callerName;
@@ -627,6 +643,7 @@ class DuoStore extends ChangeNotifier {
   String? activeCallAnswerSdp;
   final List<Map<String, dynamic>> incomingIceCandidates = [];
   bool remoteCallEnded = false;
+  WatchPartyState? watchParty;
   final Set<String> _handledSignalIds = {};
 
   Future<void> triggerNativeNotification({
@@ -676,6 +693,31 @@ class DuoStore extends ChangeNotifier {
       sendCallSignal(type: 'call_end', data: {'callId': c.callId});
     }
     notifyListeners();
+  }
+
+  Future<void> sendWatchSync({
+    required String url,
+    required bool playing,
+    required int positionSec,
+  }) async {
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    watchParty = WatchPartyState(
+      url: url,
+      playing: playing,
+      positionSec: positionSec,
+      updatedBy: userUid,
+      updatedAtMs: nowMs,
+    );
+    notifyListeners();
+    await sendCallSignal(
+      type: 'watch_sync',
+      data: {
+        'url': url,
+        'playing': playing,
+        'positionSec': positionSec,
+        'updatedAtMs': nowMs,
+      },
+    );
   }
 
   void resetActiveCallSignaling(String callId) {
@@ -849,6 +891,28 @@ class DuoStore extends ChangeNotifier {
         if (rm.type == 'couple_sync') {
           if (newestCoupleSync == null || rm.createdAtMs > newestCoupleSync.createdAtMs) {
             newestCoupleSync = rm;
+          }
+          continue;
+        }
+        // Live Watch Together (Co-Watch Movie Room) Sync
+        if (rm.type == 'watch_sync') {
+          if (_handledSignalIds.contains(rm.id)) continue;
+          _handledSignalIds.add(rm.id);
+          if (rm.senderUid != userUid) {
+            try {
+              final ev = jsonDecode(utf8.decode(base64Decode(rm.bodyB64))) as Map<String, dynamic>;
+              final url = ev['url'] as String? ?? '';
+              if (url.isNotEmpty) {
+                watchParty = WatchPartyState(
+                  url: url,
+                  playing: ev['playing'] as bool? ?? false,
+                  positionSec: ev['positionSec'] as int? ?? 0,
+                  updatedBy: rm.senderUid,
+                  updatedAtMs: ev['updatedAtMs'] as int? ?? rm.createdAtMs,
+                );
+                changed = true;
+              }
+            } catch (_) {}
           }
           continue;
         }
