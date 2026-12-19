@@ -382,6 +382,15 @@ class DuoStore extends ChangeNotifier {
   String inviteCode = '';
   String safetyFingerprint = '';
 
+  String get personalInviteLink => 'https://duo-admin.pages.dev/invite/$inviteCode';
+
+  /// Extracts a valid DUO-XXXXXXXX code from either a full invite link or a bare code.
+  static String? parseInviteCode(String raw) {
+    final cleaned = raw.trim().toUpperCase();
+    final match = RegExp(r'DUO-[A-F0-9]{6,12}').firstMatch(cleaned);
+    return match?.group(0);
+  }
+
   // Transport & Live Location
   bool isP2PConnected = true;
   bool isOfflineMode = false;

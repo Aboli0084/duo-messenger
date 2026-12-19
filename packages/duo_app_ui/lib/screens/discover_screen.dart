@@ -2,6 +2,7 @@ import 'package:design_system/design_system.dart';
 import 'package:flutter/material.dart';
 import '../services/firestore_discover_service.dart';
 import '../state/duo_store.dart';
+import 'invite_link_sheet.dart';
 
 /// 100% Real Firestore Discover Module (Zero Hardcoded Demo Users).
 /// Supports Gender filtering (Men -> Women, Women -> Men, All), 18+ age range,
@@ -208,6 +209,11 @@ class _DiscoverHubScreenState extends State<DiscoverHubScreen> with SingleTicker
         title: Text(isFa ? 'آشنایی' : 'Discover', style: const TextStyle(fontWeight: FontWeight.w800)),
         actions: [
           IconButton(
+            tooltip: isFa ? 'لینک دعوت شخصی من / اتصال با کد' : 'My Personal Invite Link',
+            icon: const Icon(Icons.qr_code_2_rounded),
+            onPressed: () => showPersonalInviteSheet(context, store),
+          ),
+          IconButton(
             tooltip: isFa ? 'به‌روزرسانی کاربران واقعی' : 'Refresh Live Users',
             icon: const Icon(Icons.refresh_rounded),
             onPressed: store.refreshDiscoverProfiles,
@@ -281,9 +287,15 @@ class _DiscoverHubScreenState extends State<DiscoverHubScreen> with SingleTicker
                   ),
                   const SizedBox(height: 14),
                   DuoGradientButton(
-                    label: isFa ? 'بررسی مجدد کاربران واقعی' : 'Refresh Live Profiles',
-                    icon: Icons.refresh_rounded,
+                    label: isFa ? 'لینک دعوت شخصی و اتصال مستقیم' : 'My Personal Invite Link',
+                    icon: Icons.link_rounded,
+                    onPressed: () => showPersonalInviteSheet(context, widget.store),
+                  ),
+                  const SizedBox(height: 10),
+                  OutlinedButton.icon(
                     onPressed: widget.store.refreshDiscoverProfiles,
+                    icon: const Icon(Icons.refresh_rounded, size: 18),
+                    label: Text(isFa ? 'بررسی مجدد کاربران واقعی' : 'Refresh Live Profiles'),
                   ),
                 ],
               ),

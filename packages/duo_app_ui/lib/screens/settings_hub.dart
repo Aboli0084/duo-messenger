@@ -2,6 +2,7 @@ import 'package:design_system/design_system.dart';
 import 'package:flutter/material.dart';
 import 'package:localization/localization.dart';
 import '../state/duo_store.dart';
+import 'invite_link_sheet.dart';
 
 class SettingsHubScreen extends StatefulWidget {
   final DuoStore store;
@@ -201,12 +202,20 @@ class _SettingsHubScreenState extends State<SettingsHubScreen> {
                   children: [
                     Expanded(
                       child: DuoGradientButton(
-                        label: isFa ? 'تکمیل و ویرایش اطلاعات پروفایل' : 'Edit Profile Details',
+                        label: isFa ? 'ویرایش پروفایل' : 'Edit Profile',
                         icon: Icons.person_outline_rounded,
                         onPressed: _openEditProfileScreen,
                       ),
                     ),
-                    const SizedBox(width: 10),
+                    const SizedBox(width: 8),
+                    if (!store.hasActivePartner) ...[
+                      OutlinedButton.icon(
+                        onPressed: () => showPersonalInviteSheet(context, store),
+                        icon: const Icon(Icons.link_rounded, size: 17),
+                        label: Text(isFa ? 'لینک دعوت' : 'Invite Link'),
+                      ),
+                      const SizedBox(width: 8),
+                    ],
                     OutlinedButton(
                       onPressed: store.signOut,
                       child: Text(isFa ? 'خروج' : 'Sign Out'),
