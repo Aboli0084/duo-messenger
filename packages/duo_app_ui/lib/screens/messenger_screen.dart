@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart' hide MessageType;
 import 'package:localization/localization.dart';
 import 'package:shared_models/shared_models.dart';
+import 'package:video_player/video_player.dart';
 import '../services/media_hardware_service.dart';
 import '../state/duo_store.dart';
 import 'call_screen.dart';
@@ -1270,27 +1271,24 @@ class _MessengerScreenState extends State<MessengerScreen> {
   Future<void> _openMediaOptions(ChatMessageItem msg) async {
     final isFa = widget.store.isFa;
     final path = msg.mediaLocalPath;
-    if (path != null && path.isNotEmpty) {
-      final opened = await _hardware.openMediaFile(path);
-      if (opened || !mounted) return;
+    if (path != null && path.isNotEmpty && File(path).existsSync()) {
+      await showDialog<void>(
+        context: context,
+        barrierColor: Colors.black.withValues(alpha: 0.88),
+        builder: (_) => _InlineRoundVideoPlayerDialog(
+          filePath: path,
+          isFa: isFa,
+          onSave: () => _saveMedia(msg),
+        ),
+      );
+      return;
     }
     if (!mounted) return;
-    showModalBottomSheet<void>(
-      context: context,
-      builder: (ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              leading: const Icon(Icons.download_rounded, color: DuoColors.emerald),
-              title: Text(isFa ? 'ذخیره ویدیو در پوشه Downloads/DUO' : 'Save Video to Downloads/DUO'),
-              onTap: () {
-                Navigator.pop(ctx);
-                _saveMedia(msg);
-              },
-            ),
-          ],
-        ),
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(isFa
+            ? 'فایل ویدیویی این پیام روی این دستگاه ذخیره نشده است.'
+            : 'Video file is not stored locally on this device.'),
       ),
     );
   }
@@ -1596,6 +1594,147 @@ class _TelegramRoundVideoDialogState extends State<_TelegramRoundVideoDialog> {
                   tooltip: isFa ? 'ارسال ویدیوی دایره‌ای' : 'Send Video Note',
                   icon: const Icon(Icons.arrow_upward_rounded, size: 26),
                   onPressed: _ready ? _finishAndSend : null,
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Telegram-style In-App Circular Video Player (works inline on Android & Windows via video_player / video_player_win).
+class _InlineRoundVideoPlayerDialog extends StatefulWidget {
+  final String filePath;
+  final bool isFa;
+  final VoidCallback onSave;
+
+  const _InlineRoundVideoPlayerDialog({
+    required this.filePath,
+    required this.isFa,
+    required this.onSave,
+  });
+
+  @override
+  State<_InlineRoundVideoPlayerDialog> createState() => _InlineRoundVideoPlayerDialogState();
+}
+
+class _InlineRoundVideoPlayerDialogState extends State<_InlineRoundVideoPlayerDialog> {
+  late final VideoPlayerController _ctrl;
+  bool _ready = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = VideoPlayerController.file(File(widget.filePath));
+    _ctrl.initialize().then((_) {
+      if (!mounted) return;
+      _ctrl.setLooping(true);
+      _ctrl.play();
+      _ctrl.addListener(() {
+        if (mounted) setState(() {});
+      });
+      setState(() => _ready = true);
+    }).catchError((Object e) {
+      if (mounted) setState(() => _error = e.toString());
+    });
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final pos = _ctrl.value.position.inMilliseconds;
+    final dur = _ctrl.value.duration.inMilliseconds;
+    final progress = dur > 0 ? (pos / dur).clamp(0.0, 1.0) : 0.0;
+
+    return Material(
+      color: Colors.transparent,
+      child: SafeArea(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            GestureDetector(
+              onTap: _ready
+                  ? () {
+                      if (_ctrl.value.isPlaying) {
+                        _ctrl.pause();
+                      } else {
+                        _ctrl.play();
+                      }
+                    }
+                  : null,
+              child: SizedBox(
+                width: 280,
+                height: 280,
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    SizedBox(
+                      width: 280,
+                      height: 280,
+                      child: CircularProgressIndicator(
+                        value: _ready ? progress : null,
+                        strokeWidth: 4,
+                        backgroundColor: Colors.white12,
+                        valueColor: const AlwaysStoppedAnimation<Color>(Colors.white),
+                      ),
+                    ),
+                    ClipOval(
+                      child: Container(
+                        width: 264,
+                        height: 264,
+                        color: const Color(0xFF111114),
+                        child: _error != null
+                            ? Center(
+                                child: Padding(
+                                  padding: const EdgeInsets.all(20),
+                                  child: Text(
+                                    widget.isFa ? 'خطا در پخش ویدیو' : 'Playback error',
+                                    style: const TextStyle(color: Colors.white70),
+                                  ),
+                                ),
+                              )
+                            : (_ready
+                                ? FittedBox(
+                                    fit: BoxFit.cover,
+                                    child: SizedBox(
+                                      width: _ctrl.value.size.width > 0 ? _ctrl.value.size.width : 264,
+                                      height: _ctrl.value.size.height > 0 ? _ctrl.value.size.height : 264,
+                                      child: VideoPlayer(_ctrl),
+                                    ),
+                                  )
+                                : const Center(child: CircularProgressIndicator(color: Colors.white))),
+                      ),
+                    ),
+                    if (_ready && !_ctrl.value.isPlaying)
+                      const Icon(Icons.play_arrow_rounded, size: 64, color: Colors.white70),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 26),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                IconButton.filledTonal(
+                  style: IconButton.styleFrom(backgroundColor: Colors.white12, foregroundColor: Colors.white),
+                  tooltip: widget.isFa ? 'ذخیره در دستگاه' : 'Save to Device',
+                  icon: const Icon(Icons.download_rounded),
+                  onPressed: widget.onSave,
+                ),
+                const SizedBox(width: 18),
+                IconButton.filled(
+                  style: IconButton.styleFrom(backgroundColor: Colors.white, foregroundColor: Colors.black),
+                  tooltip: widget.isFa ? 'بستن' : 'Close',
+                  icon: const Icon(Icons.close_rounded),
+                  onPressed: () => Navigator.of(context).pop(),
                 ),
               ],
             ),

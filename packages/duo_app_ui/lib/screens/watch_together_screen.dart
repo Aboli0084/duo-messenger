@@ -113,8 +113,8 @@ class _WatchTogetherScreenState extends State<WatchTogetherScreen> {
       await widget.store.sendWatchSync(url: url, playing: autoPlay, positionSec: startAtSec);
     }
 
-    // Native Flutter video_player works out-of-the-box on Android/iOS/macOS; Windows opens native browser/player gracefully
-    if (Platform.isWindows || Platform.isLinux) {
+    // Native Flutter video_player works inline on Android, iOS, macOS, and Windows (via video_player_win)
+    if (Platform.isLinux) {
       if (mounted) {
         setState(() {
           _loadingVideo = false;
