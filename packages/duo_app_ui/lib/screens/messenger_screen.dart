@@ -9,7 +9,6 @@ import 'package:shared_models/shared_models.dart';
 import '../services/media_hardware_service.dart';
 import '../state/duo_store.dart';
 import 'call_screen.dart';
-import 'watch_together_screen.dart';
 
 /// Complete Telegram/WhatsApp-grade 1-to-1 E2EE Messenger Screen.
 /// Supports: Reply, Edit, Reactions, Pin, Copy, Delete for Me/Everyone, Silent Send,
@@ -458,11 +457,6 @@ class _MessengerScreenState extends State<MessengerScreen> {
           PopupMenuButton<String>(
             icon: const Icon(Icons.more_vert_rounded, size: 21),
             onSelected: (v) {
-              if (v == 'watch') {
-                Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => WatchTogetherScreen(store: store)),
-                );
-              }
               if (v == 'video') {
                 Navigator.of(context).push(
                   MaterialPageRoute(builder: (_) => DuoCallScreen(store: store, isVideo: true)),
@@ -482,7 +476,6 @@ class _MessengerScreenState extends State<MessengerScreen> {
               if (v == 'inspector' && widget.onToggleInspector != null) widget.onToggleInspector!();
             },
             itemBuilder: (_) => [
-              PopupMenuItem(value: 'watch', child: Text(isFa ? 'سینمای دونفره (تماشای هم‌زمان)' : 'Watch Together Cinema')),
               PopupMenuItem(value: 'video', child: Text(isFa ? 'تماس تصویری' : 'Video Call')),
               PopupMenuItem(value: 'search', child: Text(isFa ? 'جستجو در گفتگو' : 'Search Chat')),
               PopupMenuItem(value: 'pulse', child: Text(isFa ? 'لمس هم‌زمان (Pulse)' : 'Silent Pulse')),

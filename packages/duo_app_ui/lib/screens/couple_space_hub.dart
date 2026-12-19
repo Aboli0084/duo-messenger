@@ -28,13 +28,6 @@ class CoupleSpaceHubScreen extends StatelessWidget {
     final isFa = store.isFa;
     final items = [
       (
-        Icons.theaters_rounded,
-        DuoColors.emerald,
-        isFa ? 'سینمای دونفره (Watch Together)' : 'Watch Together Cinema',
-        isFa ? 'پخش هم‌زمان فیلم آنلاین + تماس تصویری' : 'Synced online movie stream + call',
-        () => _open(context, WatchTogetherScreen(store: store)),
-      ),
-      (
         Icons.photo_library_outlined,
         DuoColors.darkAccent,
         isFa ? 'خاطرات مشترک' : 'Shared Memories',
@@ -157,6 +150,54 @@ class CoupleSpaceHubScreen extends StatelessWidget {
                       ),
                     ),
                   ],
+                ),
+              ),
+            ),
+          ),
+          // Featured Full-Width Watch Together Cinema Card inside Couple Space
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(18, 0, 18, 14),
+              child: Card(
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(22),
+                  onTap: () => _open(context, WatchTogetherScreen(store: store)),
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 48,
+                          height: 48,
+                          decoration: BoxDecoration(
+                            color: DuoColors.emerald.withValues(alpha: 0.16),
+                            borderRadius: BorderRadius.circular(15),
+                          ),
+                          child: const Icon(Icons.theaters_rounded, color: DuoColors.emerald, size: 25),
+                        ),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                isFa ? 'سینمای دونفره (تماشای هم‌زمان ویدیو)' : 'Watch Together Cinema',
+                                style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
+                              ),
+                              const SizedBox(height: 3),
+                              Text(
+                                isFa
+                                    ? 'لینک فیلم آنلاین بفرستید و هم‌زمان با تماس تصویری ببینید'
+                                    : 'Paste any online video stream & watch live with video call',
+                                style: const TextStyle(fontSize: 12, color: DuoColors.darkInkMuted),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const Icon(Icons.play_arrow_rounded, color: DuoColors.emerald, size: 26),
+                      ],
+                    ),
+                  ),
                 ),
               ),
             ),
