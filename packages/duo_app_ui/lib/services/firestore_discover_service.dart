@@ -85,7 +85,8 @@ class FirestoreDiscoverService {
     }
   }
 
-  /// Fetches real registered Discover profiles from Firestore `public_profiles`.
+  /// Fetches real registered Discover profiles from Firestore `public_profiles`
+  /// using `:runQuery` with `hidden == false` and `limit <= 50` to satisfy strict Security Rules.
   Future<List<RealDiscoverUser>> fetchPublicProfiles({
     required String idToken,
     required String excludeUid,
@@ -93,23 +94,38 @@ class FirestoreDiscoverService {
     if (projectId.isEmpty || idToken.isEmpty) return [];
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
     try {
-      final uri = Uri.parse('$_base/public_profiles?pageSize=50');
-      final req = await client.getUrl(uri);
+      final uri = Uri.parse('$_base:runQuery');
+      final req = await client.postUrl(uri);
       req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $idToken');
+      req.headers.contentType = ContentType.json;
+      req.write(jsonEncode({
+        'structuredQuery': {
+          'from': [
+            {'collectionId': 'public_profiles'},
+          ],
+          'where': {
+            'fieldFilter': {
+              'field': {'fieldPath': 'hidden'},
+              'op': 'EQUAL',
+              'value': {'booleanValue': false},
+            },
+          },
+          'limit': 50,
+        },
+      }));
       final res = await req.close();
       if (res.statusCode < 200 || res.statusCode >= 300) return [];
       final text = await res.transform(utf8.decoder).join();
-      final json = jsonDecode(text) as Map<String, dynamic>;
-      final docs = json['documents'] as List<dynamic>? ?? [];
+      final rows = jsonDecode(text) as List<dynamic>;
 
       final results = <RealDiscoverUser>[];
-      for (final item in docs) {
+      for (final item in rows) {
         final map = item as Map<String, dynamic>;
-        final fields = map['fields'] as Map<String, dynamic>? ?? {};
+        final doc = map['document'] as Map<String, dynamic>?;
+        if (doc == null) continue;
+        final fields = doc['fields'] as Map<String, dynamic>? ?? {};
         final uid = _str(fields, 'uid');
         if (uid.isEmpty || uid == excludeUid) continue;
-        final hidden = (fields['hidden'] as Map<String, dynamic>?)?['booleanValue'] as bool? ?? false;
-        if (hidden) continue;
         final age = int.tryParse((fields['age'] as Map<String, dynamic>?)?['integerValue']?.toString() ?? '') ?? 18;
         if (age < 18) continue;
 
@@ -124,7 +140,7 @@ class FirestoreDiscoverService {
           bio: _str(fields, 'bio', fallback: ''),
           languages: _strList(fields, 'languages'),
           interests: _strList(fields, 'interests'),
-          hidden: hidden,
+          hidden: false,
         ));
       }
       return results;

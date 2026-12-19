@@ -29,14 +29,16 @@ rules_version = '2';
 //   - uid: string (required, immutable, == {uid})
 //   - displayName: string (required, 1..60 chars)
 //   - username: string (required, 3..30 chars, [a-zA-Z0-9_.-])
+//   - gender: string (optional, enum: male/female)
+//   - lookingFor: string (optional, enum: male/female/any)
 //   - age: int (required, 18..120)
-//   - approxCity: string (optional, 1..80 chars)
+//   - approxCity: string (optional, 0..80 chars)
 //   - languages: list<string> (required, max 10)
 //   - interests: list<string> (required, max 20)
-//   - bio: string (optional, 0..300 chars)
+//   - bio: string (optional, 0..500 chars)
 //   - avatarUrl: string (optional, https URL, <= 500 chars)
 //   - hidden: bool (required)
-//   - updatedAt: timestamp (required)
+//   - updatedAt: timestamp (optional)
 //
 // Collection: devices/{deviceId}
 // Document ID: Client-generated device UUID
@@ -280,10 +282,16 @@ service cloud.firestore {
         getUserDoc(request.auth.uid).status == 'active';
     }
 
+    function isEmailVerified() {
+      return isAuthenticated() &&
+        'email_verified' in request.auth.token &&
+        request.auth.token.email_verified == true;
+    }
+
     function isVerifiedSingleUser() {
       return isSingleUser() &&
         (
-          ('email_verified' in request.auth.token && request.auth.token.email_verified == true) ||
+          isEmailVerified() ||
           ('phone_number' in request.auth.token && request.auth.token.phone_number != null)
         );
     }
@@ -390,25 +398,28 @@ service cloud.firestore {
     function isValidPublicProfile(data, uid) {
       return !data.keys().hasAny(['email', 'phone', 'exactLocation', 'deviceIds']) &&
         hasOnlyAllowedFields([
-          'uid', 'displayName', 'username', 'age', 'approxCity',
-          'languages', 'interests', 'bio', 'avatarUrl', 'hidden', 'updatedAt'
+          'uid', 'displayName', 'username', 'gender', 'lookingFor', 'age',
+          'approxCity', 'languages', 'interests', 'bio', 'avatarUrl',
+          'hidden', 'updatedAt'
         ]) &&
         hasRequiredFields([
           'uid', 'displayName', 'username', 'age',
-          'languages', 'interests', 'hidden', 'updatedAt'
+          'languages', 'interests', 'hidden'
         ]) &&
         data.uid == uid &&
         isValidString(data.displayName, 1, 60) &&
         isValidString(data.username, 3, 30) &&
         data.username.matches("^[a-zA-Z0-9_.-]+$") &&
+        (!('gender' in data) || (data.gender is string && data.gender in ['male', 'female'])) &&
+        (!('lookingFor' in data) || (data.lookingFor is string && data.lookingFor in ['male', 'female', 'any'])) &&
         data.age is int && data.age >= 18 && data.age <= 120 &&
-        isValidOptionalString(data, 'approxCity', 1, 80) &&
+        isValidOptionalString(data, 'approxCity', 0, 80) &&
         isValidList(data.languages, 10) &&
         isValidList(data.interests, 20) &&
-        isValidOptionalString(data, 'bio', 0, 300) &&
+        isValidOptionalString(data, 'bio', 0, 500) &&
         (!('avatarUrl' in data) || isValidHttpsUrl(data.avatarUrl)) &&
         data.hidden is bool &&
-        data.updatedAt is timestamp;
+        (!('updatedAt' in data) || data.updatedAt is timestamp);
     }
 
     function isValidPreKeyBundle(bundle) {
@@ -674,20 +685,21 @@ service cloud.firestore {
     match /public_profiles/{uid} {
       allow get: if isOwner(uid) ||
         isModerator() ||
-        (isVerifiedSingleUser() &&
+        ((isEmailVerified() || isVerifiedSingleUser()) &&
           resource.data.hidden == false &&
           !isBlockedEitherWay(request.auth.uid, uid));
 
       allow list: if isModerator() ||
-        (isVerifiedSingleUser() &&
+        ((isEmailVerified() || isVerifiedSingleUser()) &&
           resource.data.hidden == false &&
           request.query.limit <= 50);
 
       allow create: if isOwner(uid) &&
-        isSingleUser() &&
+        (isEmailVerified() || isSingleUser()) &&
         isValidPublicProfile(request.resource.data, uid);
 
       allow update: if isOwner(uid) &&
+        (isEmailVerified() || isSingleUser()) &&
         isValidPublicProfile(request.resource.data, uid) &&
         areImmutableFieldsUnchanged(['uid']);
 
