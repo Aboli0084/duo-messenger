@@ -445,7 +445,7 @@ class DuoStore extends ChangeNotifier {
       ? 'duo-messenger-ea523'
       : _envFbProject;
   late final FirebaseAuthService authService = FirebaseAuthService(
-    apiKey: _envFbKey.isEmpty ? 'AIzaSyD2wgkHpxb9h0C1GmsPrGjppNFov9RmlxE' : _envFbKey,
+    apiKey: _envFbKey,
   );
   late final FirestoreDiscoverService discoverService = FirestoreDiscoverService(
     projectId: firebaseProjectId,
