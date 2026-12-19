@@ -378,19 +378,18 @@ class DuoStore extends ChangeNotifier {
   String chatDraft = '';
 
   // Public client endpoints (overridable via --dart-define; server secrets live ONLY on Cloudflare)
-  final String workerBaseUrl = const String.fromEnvironment(
-    'DUO_API_URL',
-    defaultValue: 'https://duo-secondary-api.abolfazleking00.workers.dev',
-  );
-  final String firebaseProjectId = const String.fromEnvironment(
-    'DUO_FIREBASE_PROJECT',
-    defaultValue: 'duo-messenger-ea523',
-  );
-  final FirebaseAuthService authService = const FirebaseAuthService(
-    apiKey: String.fromEnvironment(
-      'DUO_FIREBASE_API_KEY',
-      defaultValue: 'AIzaSyD2wgkHpxb9h0C1GmsPrGjppNFov9RmlxE',
-    ),
+  static const String _envWorker = String.fromEnvironment('DUO_API_URL');
+  static const String _envFbProject = String.fromEnvironment('DUO_FIREBASE_PROJECT');
+  static const String _envFbKey = String.fromEnvironment('DUO_FIREBASE_API_KEY');
+
+  final String workerBaseUrl = _envWorker.isEmpty
+      ? 'https://duo-secondary-api.abolfazleking00.workers.dev'
+      : _envWorker;
+  final String firebaseProjectId = _envFbProject.isEmpty
+      ? 'duo-messenger-ea523'
+      : _envFbProject;
+  late final FirebaseAuthService authService = FirebaseAuthService(
+    apiKey: _envFbKey.isEmpty ? 'AIzaSyD2wgkHpxb9h0C1GmsPrGjppNFov9RmlxE' : _envFbKey,
   );
   String? activeIdToken;
   String lastBackupHash = '';
