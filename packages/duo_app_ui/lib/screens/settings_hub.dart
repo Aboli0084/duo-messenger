@@ -1,10 +1,13 @@
 import 'package:design_system/design_system.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:localization/localization.dart';
 import '../services/media_hardware_service.dart';
 import '../state/duo_store.dart';
 import 'invite_link_sheet.dart';
 
+/// Pure Profile Screen (Instagram / Threads style) — strictly separated from Settings.
+/// Tapping the top-right gear icon opens the dedicated [AppSettingsScreen].
 class SettingsHubScreen extends StatefulWidget {
   final DuoStore store;
   const SettingsHubScreen({super.key, required this.store});
@@ -15,7 +18,6 @@ class SettingsHubScreen extends StatefulWidget {
 
 class _SettingsHubScreenState extends State<SettingsHubScreen> {
   final MediaHardwareService _hardware = MediaHardwareService();
-  bool _backingUp = false;
 
   @override
   void dispose() {
@@ -29,6 +31,265 @@ class _SettingsHubScreenState extends State<SettingsHubScreen> {
       widget.store.setAvatarPath(path);
     }
   }
+
+  void _openEditProfileScreen() {
+    Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => _EditProfileScreen(store: widget.store)),
+    );
+  }
+
+  void _openSettingsScreen() {
+    Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => AppSettingsScreen(store: widget.store)),
+    );
+  }
+
+  String _genderText(String g, bool isFa) {
+    if (g == 'male') return isFa ? 'آقا' : 'Man';
+    if (g == 'female') return isFa ? 'خانم' : 'Woman';
+    return isFa ? 'همه' : 'All';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final store = widget.store;
+    final isFa = store.isFa;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(isFa ? 'پروفایل' : 'Profile', style: const TextStyle(fontWeight: FontWeight.w800)),
+        actions: [
+          IconButton(
+            tooltip: isFa ? 'تنظیمات' : 'Settings',
+            icon: const Icon(Icons.settings_outlined, size: 22),
+            onPressed: _openSettingsScreen,
+          ),
+          const SizedBox(width: 4),
+        ],
+      ),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(18, 10, 18, 32),
+        children: [
+          // Clean Monochrome Profile Card
+          Container(
+            padding: const EdgeInsets.all(22),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(24),
+              color: isDark ? DuoColors.darkSurface : DuoColors.lightSurface,
+              border: Border.all(color: Theme.of(context).dividerColor, width: 0.8),
+            ),
+            child: Column(
+              children: [
+                GestureDetector(
+                  onTap: _pickAvatar,
+                  child: Stack(
+                    children: [
+                      DuoAvatar(
+                        name: store.userDisplayName.isEmpty ? 'D' : store.userDisplayName,
+                        imagePath: store.avatarLocalPath,
+                        size: 84,
+                        showOnlineDot: true,
+                      ),
+                      Positioned(
+                        left: 0,
+                        bottom: 0,
+                        child: Container(
+                          padding: const EdgeInsets.all(6),
+                          decoration: BoxDecoration(
+                            color: isDark ? Colors.white : Colors.black,
+                            shape: BoxShape.circle,
+                          ),
+                          child: Icon(
+                            Icons.camera_alt_rounded,
+                            size: 14,
+                            color: isDark ? Colors.black : Colors.white,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Text(
+                  store.userDisplayName.isEmpty ? 'DUO Member' : store.userDisplayName,
+                  style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  '@${store.userHandle.isEmpty ? 'duo_user' : store.userHandle}',
+                  style: const TextStyle(color: DuoColors.darkInkMuted, fontSize: 13, fontWeight: FontWeight.w500),
+                ),
+                if (store.userEmail.isNotEmpty) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    store.userEmail,
+                    style: const TextStyle(color: DuoColors.darkInkMuted, fontSize: 12),
+                  ),
+                ],
+                const SizedBox(height: 14),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  alignment: WrapAlignment.center,
+                  children: [
+                    _profileChip(
+                      context,
+                      icon: store.userGender == 'male' ? Icons.male_rounded : Icons.female_rounded,
+                      label: '${_genderText(store.userGender, isFa)} • ${store.userAge} ${isFa ? 'سال' : 'y'}',
+                    ),
+                    _profileChip(
+                      context,
+                      icon: Icons.favorite_border_rounded,
+                      label: '${isFa ? 'تمایل به:' : 'Seeking:'} ${_genderText(store.lookingForGender, isFa)}',
+                    ),
+                    if (store.userCity.isNotEmpty)
+                      _profileChip(context, icon: Icons.location_on_outlined, label: store.userCity),
+                  ],
+                ),
+                if (store.userBio.isNotEmpty) ...[
+                  const SizedBox(height: 14),
+                  Text(
+                    store.userBio,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(fontSize: 13.5, height: 1.55),
+                  ),
+                ],
+                if (store.userInterests.isNotEmpty) ...[
+                  const SizedBox(height: 14),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    alignment: WrapAlignment.center,
+                    children: store.userInterests
+                        .map((tag) => Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                              decoration: BoxDecoration(
+                                color: isDark ? Colors.white.withValues(alpha: 0.08) : Colors.black.withValues(alpha: 0.06),
+                                borderRadius: BorderRadius.circular(99),
+                              ),
+                              child: Text(tag, style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w500)),
+                            ))
+                        .toList(),
+                  ),
+                ],
+                const SizedBox(height: 18),
+                Row(
+                  children: [
+                    Expanded(
+                      child: DuoGradientButton(
+                        label: isFa ? 'ویرایش پروفایل' : 'Edit Profile',
+                        icon: Icons.edit_outlined,
+                        onPressed: _openEditProfileScreen,
+                      ),
+                    ),
+                    if (!store.hasActivePartner) ...[
+                      const SizedBox(width: 10),
+                      OutlinedButton.icon(
+                        onPressed: () => showPersonalInviteSheet(context, store),
+                        icon: const Icon(Icons.qr_code_rounded, size: 18),
+                        label: Text(isFa ? 'لینک و QR' : 'Invite & QR'),
+                      ),
+                    ],
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+
+          // Relationship / Connection Status Card
+          Card(
+            child: ListTile(
+              contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+              leading: Icon(
+                store.hasActivePartner ? Icons.favorite_rounded : Icons.link_rounded,
+                color: store.hasActivePartner ? DuoColors.emerald : null,
+              ),
+              title: Text(
+                store.hasActivePartner
+                    ? (isFa ? 'متصل به ${store.partnerDisplayName}' : 'Connected to ${store.partnerDisplayName}')
+                    : (isFa ? 'کد دعوت شخصی شما' : 'Your Personal Invite Code'),
+                style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+              ),
+              subtitle: Text(
+                store.hasActivePartner
+                    ? (isFa ? 'ارتباط خصوصی و رمزنگاری‌شده فعال است' : 'Private encrypted connection active')
+                    : store.inviteCode,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontFamily: store.hasActivePartner ? null : 'monospace',
+                  color: DuoColors.darkInkMuted,
+                ),
+              ),
+              trailing: store.hasActivePartner
+                  ? const Icon(Icons.verified_rounded, color: DuoColors.emerald, size: 20)
+                  : IconButton(
+                      tooltip: isFa ? 'کپی کد' : 'Copy code',
+                      icon: const Icon(Icons.copy_rounded, size: 19),
+                      onPressed: () {
+                        Clipboard.setData(ClipboardData(text: store.inviteCode));
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(content: Text(isFa ? 'کد دعوت کپی شد' : 'Invite code copied')),
+                        );
+                      },
+                    ),
+            ),
+          ),
+          const SizedBox(height: 10),
+
+          // Quick entry to dedicated Settings screen
+          Card(
+            child: ListTile(
+              contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+              leading: const Icon(Icons.settings_outlined),
+              title: Text(isFa ? 'تنظیمات برنامه' : 'App Settings', style: const TextStyle(fontWeight: FontWeight.w600)),
+              subtitle: Text(
+                isFa ? 'زبان، تقویم، پوسته، امنیت، حافظه و حساب' : 'Language, calendar, theme, security & storage',
+                style: const TextStyle(fontSize: 12, color: DuoColors.darkInkMuted),
+              ),
+              trailing: const Icon(Icons.chevron_right_rounded),
+              onTap: _openSettingsScreen,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _profileChip(BuildContext context, {required IconData icon, required String label}) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
+      decoration: BoxDecoration(
+        color: isDark ? Colors.white.withValues(alpha: 0.06) : Colors.black.withValues(alpha: 0.05),
+        borderRadius: BorderRadius.circular(99),
+        border: Border.all(color: Theme.of(context).dividerColor, width: 0.7),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 14, color: DuoColors.darkInkMuted),
+          const SizedBox(width: 5),
+          Text(label, style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600)),
+        ],
+      ),
+    );
+  }
+}
+
+/// Dedicated Settings Screen — completely separate from Profile, zero duplicate options,
+/// and no manual Screenshot Protection toggle (handled automatically on View-Once messages).
+class AppSettingsScreen extends StatefulWidget {
+  final DuoStore store;
+  const AppSettingsScreen({super.key, required this.store});
+
+  @override
+  State<AppSettingsScreen> createState() => _AppSettingsScreenState();
+}
+
+class _AppSettingsScreenState extends State<AppSettingsScreen> {
+  bool _backingUp = false;
 
   void _openStorageManager() {
     final isFa = widget.store.isFa;
@@ -63,12 +324,6 @@ class _SettingsHubScreenState extends State<SettingsHubScreen> {
           ),
         ],
       ),
-    );
-  }
-
-  void _openEditProfileScreen() {
-    Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => _EditProfileScreen(store: widget.store)),
     );
   }
 
@@ -150,10 +405,14 @@ class _SettingsHubScreenState extends State<SettingsHubScreen> {
     );
   }
 
-  String _genderText(String g, bool isFa) {
-    if (g == 'male') return isFa ? 'آقا' : 'Man';
-    if (g == 'female') return isFa ? 'خانم' : 'Woman';
-    return isFa ? 'همه' : 'All';
+  Widget _sectionHeader(String title) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(6, 16, 6, 8),
+      child: Text(
+        title,
+        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: DuoColors.darkInkMuted),
+      ),
+    );
   }
 
   @override
@@ -161,341 +420,169 @@ class _SettingsHubScreenState extends State<SettingsHubScreen> {
     final store = widget.store;
     final isFa = store.isFa;
 
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(isFa ? 'پروفایل و تنظیمات' : 'Profile & Settings', style: const TextStyle(fontWeight: FontWeight.w800)),
-        actions: [
-          TextButton.icon(
-            onPressed: _openEditProfileScreen,
-            icon: const Icon(Icons.edit_outlined, size: 17),
-            label: Text(isFa ? 'ویرایش پروفایل' : 'Edit Profile'),
-          ),
-        ],
-      ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(18, 8, 18, 32),
-        children: [
-          // Rich Instagram/Telegram-grade User Profile Hero Card
-          Container(
-            padding: const EdgeInsets.all(22),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(26),
-              gradient: const LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [Color(0xFF1D1824), Color(0xFF111116)],
+    return ListenableBuilder(
+      listenable: store,
+      builder: (context, _) => Scaffold(
+        appBar: AppBar(
+          title: Text(isFa ? 'تنظیمات' : 'Settings', style: const TextStyle(fontWeight: FontWeight.w800)),
+        ),
+        body: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 36),
+          children: [
+            _sectionHeader(isFa ? 'ظاهر و زبان' : 'APPEARANCE & LANGUAGE'),
+            Card(
+              child: Column(
+                children: [
+                  ListTile(
+                    leading: const Icon(Icons.language_rounded),
+                    title: Text(isFa ? 'زبان برنامه' : 'Language'),
+                    trailing: SegmentedButton<DuoLocale>(
+                      segments: const [
+                        ButtonSegment(value: DuoLocale.fa, label: Text('فارسی')),
+                        ButtonSegment(value: DuoLocale.en, label: Text('EN')),
+                      ],
+                      selected: {store.locale},
+                      onSelectionChanged: (s) => store.setLocale(s.first),
+                    ),
+                  ),
+                  const Divider(height: 1),
+                  ListTile(
+                    leading: const Icon(Icons.calendar_month_outlined),
+                    title: Text(isFa ? 'تقویم' : 'Calendar'),
+                    trailing: SegmentedButton<DuoCalendarType>(
+                      segments: [
+                        ButtonSegment(value: DuoCalendarType.jalali, label: Text(isFa ? 'شمسی' : 'Jalali')),
+                        ButtonSegment(value: DuoCalendarType.gregorian, label: Text(isFa ? 'میلادی' : 'Gregorian')),
+                      ],
+                      selected: {store.calendar},
+                      onSelectionChanged: (s) => store.setCalendar(s.first),
+                    ),
+                  ),
+                  const Divider(height: 1),
+                  ListTile(
+                    leading: const Icon(Icons.contrast_rounded),
+                    title: Text(isFa ? 'پوسته ظاهری' : 'Appearance'),
+                    trailing: DropdownButton<ThemeMode>(
+                      value: store.themeMode,
+                      underline: const SizedBox.shrink(),
+                      items: [
+                        DropdownMenuItem(value: ThemeMode.dark, child: Text(isFa ? 'تیره (OLED)' : 'Dark')),
+                        DropdownMenuItem(value: ThemeMode.light, child: Text(isFa ? 'روشن' : 'Light')),
+                        DropdownMenuItem(value: ThemeMode.system, child: Text(isFa ? 'سیستم' : 'System')),
+                      ],
+                      onChanged: (v) {
+                        if (v != null) store.setTheme(v);
+                      },
+                    ),
+                  ),
+                ],
               ),
-              border: Border.all(color: Colors.white.withValues(alpha: 0.1)),
             ),
-            child: Column(
-              children: [
-                GestureDetector(
-                  onTap: _pickAvatar,
-                  child: Stack(
-                    children: [
-                      DuoAvatar(
-                        name: store.userDisplayName.isEmpty ? 'D' : store.userDisplayName,
-                        imagePath: store.avatarLocalPath,
-                        size: 80,
-                        showOnlineDot: true,
-                      ),
-                      Positioned(
-                        left: 0,
-                        bottom: 0,
-                        child: Container(
-                          padding: const EdgeInsets.all(5),
-                          decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle),
-                          child: const Icon(Icons.camera_alt_rounded, size: 14, color: Colors.black),
+
+            _sectionHeader(isFa ? 'امنیت و حریم خصوصی' : 'SECURITY & PRIVACY'),
+            Card(
+              child: Column(
+                children: [
+                  ListTile(
+                    leading: const Icon(Icons.pin_outlined),
+                    title: Text(isFa ? 'قفل پین امنیتی برنامه' : 'App Lock PIN'),
+                    subtitle: Text(store.appPin != null ? (isFa ? 'فعال (۴ رقمی)' : 'Enabled') : (isFa ? 'غیرفعال' : 'Disabled')),
+                    trailing: TextButton(onPressed: _openPinDialog, child: Text(isFa ? 'تنظیم' : 'Configure')),
+                  ),
+                  const Divider(height: 1),
+                  ListTile(
+                    leading: const Icon(Icons.devices_rounded),
+                    title: Text(isFa ? 'دستگاه‌های مجاز (۱ گوشی + ۱ دسکتاپ)' : 'Authorized Devices'),
+                    subtitle: Text(store.desktopPaired ? (isFa ? 'دسکتاپ متصل' : 'Desktop paired') : (isFa ? 'دسکتاپ لغو شده' : 'Desktop revoked')),
+                    trailing: TextButton(
+                      onPressed: store.toggleDesktopPaired,
+                      child: Text(store.desktopPaired ? (isFa ? 'لغو دسکتاپ' : 'Revoke') : (isFa ? 'اتصال مجدد' : 'Re-pair')),
+                    ),
+                  ),
+                  const Divider(height: 1),
+                  ListTile(
+                    leading: const Icon(Icons.cloud_done_outlined),
+                    title: Text(isFa ? 'بکاپ رمزنگاری‌شده امن' : 'Encrypted Backup'),
+                    subtitle: Text(store.lastBackupHash.isEmpty
+                        ? (isFa ? 'هنوز بکاپ گرفته نشده' : 'No verified checkpoint yet')
+                        : (isFa ? 'آخرین بکاپ تاییدشده ذخیره شد' : 'Latest verified backup ready')),
+                    trailing: _backingUp
+                        ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+                        : FilledButton.tonal(onPressed: _openBackupDialog, child: Text(isFa ? 'بکاپ الان' : 'Backup Now')),
+                  ),
+                ],
+              ),
+            ),
+
+            _sectionHeader(isFa ? 'داده و حافظه' : 'DATA & STORAGE'),
+            Card(
+              child: Column(
+                children: [
+                  ListTile(
+                    leading: const Icon(Icons.storage_outlined),
+                    title: Text(isFa ? 'مدیریت فضای ذخیره‌سازی' : 'Storage Manager'),
+                    subtitle: Text('${(store.computeLocalMediaBytes() / (1024 * 1024)).toStringAsFixed(1)} MB'),
+                    trailing: TextButton(onPressed: _openStorageManager, child: Text(isFa ? 'بررسی' : 'Manage')),
+                  ),
+                  const Divider(height: 1),
+                  SwitchListTile(
+                    secondary: const Icon(Icons.data_saver_on_outlined),
+                    title: Text(isFa ? 'حالت کم‌مصرف اینترنت' : 'Low-Data Mode'),
+                    subtitle: Text(isFa ? 'فشرده‌سازی بیشتر مدیا در اینترنت ضعیف' : 'Reduce media bandwidth on slow networks'),
+                    value: store.lowDataMode,
+                    onChanged: (_) => store.toggleLowDataMode(),
+                  ),
+                ],
+              ),
+            ),
+
+            _sectionHeader(isFa ? 'حساب کاربری' : 'ACCOUNT'),
+            if (store.hasActivePartner) ...[
+              OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: DuoColors.crimson,
+                  side: const BorderSide(color: DuoColors.crimson),
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                ),
+                onPressed: () async {
+                  final ok = await showDialog<bool>(
+                    context: context,
+                    builder: (ctx) => AlertDialog(
+                      title: Text(DuoStrings.t('unpair_action', store.locale)),
+                      content: Text(isFa
+                          ? 'با قطع ارتباط، دسترسی مشترک لغو و داده‌های مشترک پاک می‌شوند.'
+                          : 'Disconnecting immediately revokes shared access and erases local shared data.'),
+                      actions: [
+                        TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(isFa ? 'انصراف' : 'Cancel')),
+                        FilledButton(
+                          style: FilledButton.styleFrom(backgroundColor: DuoColors.crimson),
+                          onPressed: () => Navigator.pop(ctx, true),
+                          child: Text(isFa ? 'قطع ارتباط و پاکسازی' : 'Unpair & Erase'),
                         ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 12),
-                Text(
-                  store.userDisplayName.isEmpty ? 'DUO Member' : store.userDisplayName,
-                  style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w800),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  '@${store.userHandle.isEmpty ? 'duo_user' : store.userHandle} • ${store.userEmail}',
-                  style: const TextStyle(color: Colors.white60, fontSize: 12.5),
-                ),
-                const SizedBox(height: 12),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  alignment: WrapAlignment.center,
-                  children: [
-                    _profileChip(
-                      icon: store.userGender == 'male' ? Icons.male_rounded : Icons.female_rounded,
-                      label: '${_genderText(store.userGender, isFa)} • ${store.userAge} ${isFa ? 'سال' : 'y'}',
+                      ],
                     ),
-                    _profileChip(
-                      icon: Icons.favorite_border_rounded,
-                      label: '${isFa ? 'تمایل به:' : 'Seeking:'} ${_genderText(store.lookingForGender, isFa)}',
-                    ),
-                    if (store.userCity.isNotEmpty)
-                      _profileChip(icon: Icons.location_on_outlined, label: store.userCity),
-                  ],
-                ),
-                if (store.userBio.isNotEmpty) ...[
-                  const SizedBox(height: 12),
-                  Text(
-                    store.userBio,
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(color: Colors.white70, fontSize: 13, height: 1.5),
-                  ),
-                ],
-                if (store.userInterests.isNotEmpty) ...[
-                  const SizedBox(height: 12),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    alignment: WrapAlignment.center,
-                    children: store.userInterests
-                        .map((tag) => Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                              decoration: BoxDecoration(
-                                color: DuoColors.darkAccent.withValues(alpha: 0.16),
-                                borderRadius: BorderRadius.circular(99),
-                              ),
-                              child: Text(tag, style: const TextStyle(color: DuoColors.darkAccent, fontSize: 11.5)),
-                            ))
-                        .toList(),
-                  ),
-                ],
-                const SizedBox(height: 16),
-                Row(
-                  children: [
-                    Expanded(
-                      child: DuoGradientButton(
-                        label: isFa ? 'ویرایش پروفایل' : 'Edit Profile',
-                        icon: Icons.person_outline_rounded,
-                        onPressed: _openEditProfileScreen,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    if (!store.hasActivePartner) ...[
-                      OutlinedButton.icon(
-                        onPressed: () => showPersonalInviteSheet(context, store),
-                        icon: const Icon(Icons.link_rounded, size: 17),
-                        label: Text(isFa ? 'لینک دعوت' : 'Invite Link'),
-                      ),
-                      const SizedBox(width: 8),
-                    ],
-                    OutlinedButton(
-                      onPressed: store.signOut,
-                      child: Text(isFa ? 'خروج' : 'Sign Out'),
-                    ),
-                  ],
-                ),
-                const Divider(height: 1),
-                ListTile(
-                  leading: const Icon(Icons.storage_outlined),
-                  title: Text(isFa ? 'مدیریت فضای ذخیره‌سازی' : 'Storage Manager'),
-                  subtitle: Text('${(store.computeLocalMediaBytes() / (1024 * 1024)).toStringAsFixed(1)} MB'),
-                  trailing: TextButton(onPressed: _openStorageManager, child: Text(isFa ? 'بررسی' : 'Manage')),
-                ),
-                const Divider(height: 1),
-                SwitchListTile(
-                  secondary: const Icon(Icons.data_saver_on_outlined),
-                  title: Text(isFa ? 'حالت مصرف کم اینترنت (Low-Data)' : 'Low-Data Mode'),
-                  value: store.lowDataMode,
-                  onChanged: (_) => store.toggleLowDataMode(),
-                ),
-                const Divider(height: 1),
-                SwitchListTile(
-                  secondary: const Icon(Icons.screenshot_monitor_outlined),
-                  title: Text(isFa ? 'محافظت در برابر اسکرین‌شات' : 'Screenshot Protection'),
-                  value: store.screenshotProtection,
-                  onChanged: (_) => store.toggleScreenshotProtection(),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 16),
-
-          // Appearance, Language & Calendar
-          Card(
-            child: Column(
-              children: [
-                ListTile(
-                  leading: const Icon(Icons.language_rounded),
-                  title: Text(isFa ? 'زبان برنامه' : 'Language'),
-                  trailing: SegmentedButton<DuoLocale>(
-                    segments: const [
-                      ButtonSegment(value: DuoLocale.fa, label: Text('فارسی')),
-                      ButtonSegment(value: DuoLocale.en, label: Text('EN')),
-                    ],
-                    selected: {store.locale},
-                    onSelectionChanged: (s) => store.setLocale(s.first),
-                  ),
-                ),
-                const Divider(height: 1),
-                ListTile(
-                  leading: const Icon(Icons.calendar_month_outlined),
-                  title: Text(isFa ? 'تقویم' : 'Calendar'),
-                  trailing: SegmentedButton<DuoCalendarType>(
-                    segments: [
-                      ButtonSegment(value: DuoCalendarType.jalali, label: Text(isFa ? 'شمسی' : 'Jalali')),
-                      ButtonSegment(value: DuoCalendarType.gregorian, label: Text(isFa ? 'میلادی' : 'Gregorian')),
-                    ],
-                    selected: {store.calendar},
-                    onSelectionChanged: (s) => store.setCalendar(s.first),
-                  ),
-                ),
-                const Divider(height: 1),
-                ListTile(
-                  leading: const Icon(Icons.contrast_rounded),
-                  title: Text(isFa ? 'پوسته ظاهری' : 'Appearance'),
-                  trailing: DropdownButton<ThemeMode>(
-                    value: store.themeMode,
-                    underline: const SizedBox.shrink(),
-                    items: [
-                      DropdownMenuItem(value: ThemeMode.dark, child: Text(isFa ? 'تیره (OLED)' : 'Dark')),
-                      DropdownMenuItem(value: ThemeMode.light, child: Text(isFa ? 'روشن' : 'Light')),
-                      DropdownMenuItem(value: ThemeMode.system, child: Text(isFa ? 'سیستم' : 'System')),
-                    ],
-                    onChanged: (v) {
-                      if (v != null) store.setTheme(v);
-                    },
-                  ),
-                ),
-                const Divider(height: 1),
-                ListTile(
-                  leading: const Icon(Icons.storage_outlined),
-                  title: Text(isFa ? 'مدیریت فضای ذخیره‌سازی' : 'Storage Manager'),
-                  subtitle: Text('${(store.computeLocalMediaBytes() / (1024 * 1024)).toStringAsFixed(1)} MB'),
-                  trailing: TextButton(onPressed: _openStorageManager, child: Text(isFa ? 'بررسی' : 'Manage')),
-                ),
-                const Divider(height: 1),
-                SwitchListTile(
-                  secondary: const Icon(Icons.data_saver_on_outlined),
-                  title: Text(isFa ? 'حالت مصرف کم اینترنت (Low-Data)' : 'Low-Data Mode'),
-                  value: store.lowDataMode,
-                  onChanged: (_) => store.toggleLowDataMode(),
-                ),
-                const Divider(height: 1),
-                SwitchListTile(
-                  secondary: const Icon(Icons.screenshot_monitor_outlined),
-                  title: Text(isFa ? 'محافظت در برابر اسکرین‌شات' : 'Screenshot Protection'),
-                  value: store.screenshotProtection,
-                  onChanged: (_) => store.toggleScreenshotProtection(),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 14),
-
-          // Security, Devices & Backup
-          Card(
-            child: Column(
-              children: [
-                ListTile(
-                  leading: const Icon(Icons.pin_outlined),
-                  title: Text(isFa ? 'قفل پین امنیتی برنامه' : 'App Lock PIN'),
-                  subtitle: Text(store.appPin != null ? (isFa ? 'فعال (۴ رقمی)' : 'Enabled') : (isFa ? 'غیرفعال' : 'Disabled')),
-                  trailing: TextButton(onPressed: _openPinDialog, child: Text(isFa ? 'تنظیم' : 'Configure')),
-                ),
-                const Divider(height: 1),
-                ListTile(
-                  leading: const Icon(Icons.devices_rounded),
-                  title: Text(isFa ? 'دستگاه‌های مجاز (۱ گوشی + ۱ دسکتاپ)' : 'Authorized Devices'),
-                  subtitle: Text(store.desktopPaired ? (isFa ? 'دسکتاپ متصل' : 'Desktop paired') : (isFa ? 'دسکتاپ لغو شده' : 'Desktop revoked')),
-                  trailing: TextButton(
-                    onPressed: store.toggleDesktopPaired,
-                    child: Text(store.desktopPaired ? (isFa ? 'لغو دسکتاپ' : 'Revoke') : (isFa ? 'اتصال مجدد' : 'Re-pair')),
-                  ),
-                ),
-                const Divider(height: 1),
-                ListTile(
-                  leading: const Icon(Icons.cloud_done_outlined),
-                  title: Text(isFa ? 'بکاپ رمزنگاری‌شده امن' : 'Encrypted Backup'),
-                  subtitle: Text(store.lastBackupHash.isEmpty
-                      ? (isFa ? 'هنوز بکاپ گرفته نشده' : 'No verified checkpoint yet')
-                      : (isFa ? 'آخرین بکاپ تاییدشده ذخیره شد' : 'Latest verified backup ready')),
-                  trailing: _backingUp
-                      ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
-                      : FilledButton.tonal(onPressed: _openBackupDialog, child: Text(isFa ? 'بکاپ الان' : 'Backup Now')),
-                ),
-                const Divider(height: 1),
-                ListTile(
-                  leading: const Icon(Icons.storage_outlined),
-                  title: Text(isFa ? 'مدیریت فضای ذخیره‌سازی' : 'Storage Manager'),
-                  subtitle: Text('${(store.computeLocalMediaBytes() / (1024 * 1024)).toStringAsFixed(1)} MB'),
-                  trailing: TextButton(onPressed: _openStorageManager, child: Text(isFa ? 'بررسی' : 'Manage')),
-                ),
-                const Divider(height: 1),
-                SwitchListTile(
-                  secondary: const Icon(Icons.data_saver_on_outlined),
-                  title: Text(isFa ? 'حالت مصرف کم اینترنت (Low-Data)' : 'Low-Data Mode'),
-                  value: store.lowDataMode,
-                  onChanged: (_) => store.toggleLowDataMode(),
-                ),
-                const Divider(height: 1),
-                SwitchListTile(
-                  secondary: const Icon(Icons.screenshot_monitor_outlined),
-                  title: Text(isFa ? 'محافظت در برابر اسکرین‌شات' : 'Screenshot Protection'),
-                  value: store.screenshotProtection,
-                  onChanged: (_) => store.toggleScreenshotProtection(),
-                ),
-              ],
-            ),
-          ),
-
-          if (store.hasActivePartner) ...[
-            const SizedBox(height: 18),
-            OutlinedButton.icon(
-              style: OutlinedButton.styleFrom(
-                foregroundColor: DuoColors.crimson,
-                side: const BorderSide(color: DuoColors.crimson),
-                padding: const EdgeInsets.symmetric(vertical: 15),
+                  );
+                  if (ok == true) {
+                    store.unpairAndEraseShared();
+                    if (context.mounted) Navigator.pop(context);
+                  }
+                },
+                icon: const Icon(Icons.link_off_rounded),
+                label: Text(DuoStrings.t('unpair_action', store.locale)),
               ),
-              onPressed: () async {
-                final ok = await showDialog<bool>(
-                  context: context,
-                  builder: (ctx) => AlertDialog(
-                    title: Text(DuoStrings.t('unpair_action', store.locale)),
-                    content: Text(isFa
-                        ? 'با قطع ارتباط، دسترسی مشترک لغو و داده‌های مشترک پاک می‌شوند.'
-                        : 'Disconnecting immediately revokes shared access and erases local shared data.'),
-                    actions: [
-                      TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(isFa ? 'انصراف' : 'Cancel')),
-                      FilledButton(
-                        style: FilledButton.styleFrom(backgroundColor: DuoColors.crimson),
-                        onPressed: () => Navigator.pop(ctx, true),
-                        child: Text(isFa ? 'قطع ارتباط و پاکسازی' : 'Unpair & Erase'),
-                      ),
-                    ],
-                  ),
-                );
-                if (ok == true) store.unpairAndEraseShared();
+              const SizedBox(height: 10),
+            ],
+            OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 14)),
+              onPressed: () {
+                Navigator.pop(context);
+                store.signOut();
               },
-              icon: const Icon(Icons.link_off_rounded),
-              label: Text(DuoStrings.t('unpair_action', store.locale)),
+              icon: const Icon(Icons.logout_rounded),
+              label: Text(isFa ? 'خروج از حساب کاربری' : 'Sign Out'),
             ),
           ],
-        ],
-      ),
-    );
-  }
-
-  Widget _profileChip({required IconData icon, required String label}) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
-      decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(99),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 14, color: DuoColors.darkAccent),
-          const SizedBox(width: 5),
-          Text(label, style: const TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.w600)),
-        ],
+        ),
       ),
     );
   }
@@ -515,14 +602,23 @@ class _EditProfileScreenState extends State<_EditProfileScreen> {
   late final TextEditingController _handleCtrl;
   late final TextEditingController _cityCtrl;
   late final TextEditingController _bioCtrl;
+  final TextEditingController _customTagCtrl = TextEditingController();
   late String _gender;
   late String _lookingFor;
   late int _age;
   late Set<String> _interests;
   bool _saving = false;
 
-  static const _faTags = ['سینما', 'موسیقی', 'سفر', 'عکاسی', 'کتاب', 'کافه', 'ورزش', 'طراحی', 'آشپزی', 'طبیعت'];
-  static const _enTags = ['Cinema', 'Music', 'Travel', 'Photography', 'Books', 'Coffee', 'Fitness', 'Design', 'Cooking', 'Nature'];
+  static const _faTags = [
+    'سینما', 'موسیقی', 'سفر', 'عکاسی', 'کتاب', 'کافه', 'ورزش', 'طراحی',
+    'آشپزی', 'طبیعت', 'گیمینگ', 'تکنولوژی', 'هنر', 'پادکست', 'رانندگی', 'شنا',
+    'کوهنوردی', 'یوگا', 'حیوانات خانگی', 'مد و استایل', 'شعر و ادبیات', 'برنامه‌نویسی', 'نجوم', 'تئاتر',
+  ];
+  static const _enTags = [
+    'Cinema', 'Music', 'Travel', 'Photography', 'Books', 'Coffee', 'Fitness', 'Design',
+    'Cooking', 'Nature', 'Gaming', 'Tech', 'Art', 'Podcasts', 'Driving', 'Swimming',
+    'Hiking', 'Yoga', 'Pets', 'Fashion', 'Poetry', 'Coding', 'Astronomy', 'Theater',
+  ];
 
   @override
   void initState() {
@@ -544,7 +640,17 @@ class _EditProfileScreenState extends State<_EditProfileScreen> {
     _handleCtrl.dispose();
     _cityCtrl.dispose();
     _bioCtrl.dispose();
+    _customTagCtrl.dispose();
     super.dispose();
+  }
+
+  void _addCustomTag() {
+    final v = _customTagCtrl.text.trim();
+    if (v.isEmpty || _interests.length >= 20) return;
+    setState(() {
+      _interests.add(v);
+      _customTagCtrl.clear();
+    });
   }
 
   Future<void> _save() async {
@@ -618,20 +724,56 @@ class _EditProfileScreenState extends State<_EditProfileScreen> {
           const SizedBox(height: 12),
           TextField(
             controller: _bioCtrl,
-            maxLines: 3,
-            decoration: InputDecoration(labelText: isFa ? 'بیوگرافی کوتاه درباره خودتان' : 'Short Bio'),
+            minLines: 3,
+            maxLines: 5,
+            maxLength: 500,
+            decoration: InputDecoration(
+              labelText: isFa ? 'بیوگرافی کامل درباره خودتان' : 'Full Bio About You',
+              hintText: isFa ? 'درباره شخصیت، علایق، کار یا سبک زندگی‌تان بنویسید...' : 'Write about your personality, lifestyle, or hobbies...',
+              alignLabelWithHint: true,
+            ),
           ),
           const SizedBox(height: 16),
-          Text(isFa ? 'علایق شما' : 'Interests', style: const TextStyle(fontSize: 12.5, color: DuoColors.darkInkMuted)),
+          Row(
+            children: [
+              Text(isFa ? 'علایق شما (${_interests.length}/20)' : 'Interests (${_interests.length}/20)', style: const TextStyle(fontSize: 12.5, color: DuoColors.darkInkMuted)),
+            ],
+          ),
           const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _customTagCtrl,
+                  decoration: InputDecoration(
+                    hintText: isFa ? 'علاقه دلخواه اضافه کنید (مثلاً شطرنج)...' : 'Add custom interest...',
+                    isDense: true,
+                  ),
+                  onSubmitted: (_) => _addCustomTag(),
+                ),
+              ),
+              const SizedBox(width: 8),
+              FilledButton.tonal(
+                onPressed: _addCustomTag,
+                child: Text(isFa ? 'افزودن' : 'Add'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
           Wrap(
             spacing: 8,
             runSpacing: 8,
-            children: tags
+            children: {...tags, ..._interests}
                 .map((t) => FilterChip(
                       label: Text(t),
                       selected: _interests.contains(t),
-                      onSelected: (sel) => setState(() => sel ? _interests.add(t) : _interests.remove(t)),
+                      onSelected: (sel) => setState(() {
+                        if (sel) {
+                          if (_interests.length < 20) _interests.add(t);
+                        } else {
+                          _interests.remove(t);
+                        }
+                      }),
                     ))
                 .toList(),
           ),

@@ -382,6 +382,7 @@ class DuoStore extends ChangeNotifier {
   String userUid = '';
   String userDisplayName = '';
   String userEmail = '';
+  String userPhone = '';
   String userHandle = '';
   String userGender = 'male'; // 'male' | 'female'
   String lookingForGender = 'female'; // 'female' | 'male' | 'any'
@@ -513,6 +514,7 @@ class DuoStore extends ChangeNotifier {
         userDisplayName = raw['userDisplayName'] as String? ?? '';
         userEmail = raw['userEmail'] as String? ?? '';
         userHandle = raw['userHandle'] as String? ?? '';
+        userPhone = raw['userPhone'] as String? ?? '';
         userGender = raw['userGender'] as String? ?? 'male';
         lookingForGender = raw['lookingForGender'] as String? ?? 'female';
         userBio = raw['userBio'] as String? ?? '';
@@ -654,6 +656,7 @@ class DuoStore extends ChangeNotifier {
         'userUid': userUid,
         'userDisplayName': userDisplayName,
         'userEmail': userEmail,
+        'userPhone': userPhone,
         'userHandle': userHandle,
         'userGender': userGender,
         'lookingForGender': lookingForGender,
@@ -692,7 +695,7 @@ class DuoStore extends ChangeNotifier {
   }
 
   // --- Auth & Pairing ---
-  void completeSignIn({
+  Future<void> completeSignIn({
     String? uid,
     String? idToken,
     String? refreshToken,
@@ -700,26 +703,55 @@ class DuoStore extends ChangeNotifier {
     required String email,
     required String handle,
     required int age,
+    String phone = '',
     String gender = 'male',
     String lookingFor = 'female',
     String city = '',
     String bio = '',
-  }) {
+    bool isNewSignUp = false,
+  }) async {
     if (uid != null && uid.isNotEmpty) userUid = uid;
     if (idToken != null && idToken.isNotEmpty) activeIdToken = idToken;
     if (refreshToken != null && refreshToken.isNotEmpty) activeRefreshToken = refreshToken;
-    userDisplayName = name.trim();
     userEmail = email.trim();
-    userHandle = handle.trim().replaceAll('@', '');
-    userAge = age;
-    userGender = gender;
-    lookingForGender = lookingFor;
-    if (city.isNotEmpty) userCity = city.trim();
-    if (bio.isNotEmpty) userBio = bio.trim();
+    if (phone.trim().isNotEmpty) userPhone = phone.trim();
+
+    // Returning user (or reinstall/update): restore saved profile from Firestore FIRST so edits are never overwritten by Gmail defaults!
+    RealDiscoverUser? serverProfile;
+    if (!isNewSignUp && activeIdToken != null && userUid.isNotEmpty) {
+      serverProfile = await discoverService.fetchMyPublicProfile(idToken: activeIdToken!, uid: userUid);
+    }
+
+    if (serverProfile != null) {
+      userDisplayName = serverProfile.displayName;
+      userHandle = serverProfile.username;
+      userGender = serverProfile.gender;
+      lookingForGender = serverProfile.lookingFor;
+      userAge = serverProfile.age;
+      userCity = serverProfile.approxCity;
+      userBio = serverProfile.bio;
+      userInterests = List<String>.from(serverProfile.interests);
+      if (serverProfile.languages.isNotEmpty) {
+        userLanguages = List<String>.from(serverProfile.languages);
+      }
+      if (serverProfile.inviteCode.isNotEmpty) {
+        inviteCode = serverProfile.inviteCode;
+      }
+    } else {
+      userDisplayName = name.trim();
+      userHandle = handle.trim().replaceAll('@', '');
+      userAge = age;
+      userGender = gender;
+      lookingForGender = lookingFor;
+      if (city.isNotEmpty) userCity = city.trim();
+      if (bio.isNotEmpty) userBio = bio.trim();
+    }
+
     isAuthenticated = true;
     emailVerified = true;
-    _persist();
-    syncPublicDiscoverProfile();
+    await _persist();
+    await syncPublicDiscoverProfile();
+    await _pollCloudSync();
     _startLiveSync();
     notifyListeners();
   }

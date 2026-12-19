@@ -18,6 +18,7 @@ class _AuthOnboardingScreenState extends State<AuthOnboardingScreen> {
   bool _isLogin = false;
   final _nameCtrl = TextEditingController();
   final _emailCtrl = TextEditingController();
+  final _phoneCtrl = TextEditingController();
   final _handleCtrl = TextEditingController();
   final _passCtrl = TextEditingController();
   final _verifyCtrl = TextEditingController();
@@ -38,6 +39,7 @@ class _AuthOnboardingScreenState extends State<AuthOnboardingScreen> {
   void dispose() {
     _nameCtrl.dispose();
     _emailCtrl.dispose();
+    _phoneCtrl.dispose();
     _handleCtrl.dispose();
     _passCtrl.dispose();
     _verifyCtrl.dispose();
@@ -89,19 +91,24 @@ class _AuthOnboardingScreenState extends State<AuthOnboardingScreen> {
     store.activeRefreshToken = res.refreshToken;
 
     if (res.emailVerified) {
-      setState(() => _loading = false);
-      store.completeSignIn(
+      await store.completeSignIn(
         uid: res.localId,
         idToken: res.idToken,
         refreshToken: res.refreshToken,
         name: _nameCtrl.text.trim().isEmpty ? email.split('@').first : _nameCtrl.text.trim(),
         email: email,
+        phone: _phoneCtrl.text.trim(),
         handle: _handleCtrl.text.trim().isEmpty ? email.split('@').first : _handleCtrl.text.trim(),
         age: _age,
         gender: _gender,
         lookingFor: _lookingFor,
+        isNewSignUp: !_isLogin,
       );
-      setState(() => _step = 2);
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _step = 2;
+      });
       return;
     }
 
@@ -145,17 +152,20 @@ class _AuthOnboardingScreenState extends State<AuthOnboardingScreen> {
         ? (await store.authService.refreshIdToken(_pendingRefreshToken!) ?? _pendingIdToken)
         : _pendingIdToken;
 
-    store.completeSignIn(
+    await store.completeSignIn(
       uid: _pendingUid,
       idToken: freshToken,
       refreshToken: _pendingRefreshToken,
       name: _nameCtrl.text.trim().isEmpty ? _emailCtrl.text.trim().split('@').first : _nameCtrl.text.trim(),
       email: _emailCtrl.text.trim(),
+      phone: _phoneCtrl.text.trim(),
       handle: _handleCtrl.text.trim().isEmpty ? _emailCtrl.text.trim().split('@').first : _handleCtrl.text.trim(),
       age: _age,
       gender: _gender,
       lookingFor: _lookingFor,
+      isNewSignUp: !_isLogin,
     );
+    if (!mounted) return;
     setState(() => _step = 2);
   }
 
@@ -337,7 +347,7 @@ class _AuthOnboardingScreenState extends State<AuthOnboardingScreen> {
           TextField(
             controller: _nameCtrl,
             decoration: InputDecoration(
-              labelText: isFa ? 'نام نمایشی' : 'Display Name',
+              labelText: isFa ? 'نام و نام خانوادگی' : 'Full Name',
               prefixIcon: const Icon(Icons.person_outline_rounded),
             ),
           ),
@@ -347,6 +357,15 @@ class _AuthOnboardingScreenState extends State<AuthOnboardingScreen> {
             decoration: InputDecoration(
               labelText: isFa ? 'نام کاربری (@username)' : 'Username (@handle)',
               prefixIcon: const Icon(Icons.alternate_email_rounded),
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _phoneCtrl,
+            keyboardType: TextInputType.phone,
+            decoration: InputDecoration(
+              labelText: isFa ? 'شماره تماس (اختیاری)' : 'Phone Number (optional)',
+              prefixIcon: const Icon(Icons.phone_outlined),
             ),
           ),
           const SizedBox(height: 12),

@@ -73,6 +73,81 @@ class _MessengerScreenState extends State<MessengerScreen> {
     });
   }
 
+  static const _securityChannel = MethodChannel('app.duo.messenger/security');
+
+  Future<void> _setAndroidSecureScreen(bool secure) async {
+    try {
+      await _securityChannel.invokeMethod<void>('setSecureScreen', secure);
+    } catch (_) {}
+  }
+
+  Future<void> _openSecureViewOnce(ChatMessageItem msg) async {
+    final isFa = widget.store.isFa;
+    await _setAndroidSecureScreen(true);
+    if (!mounted) {
+      await _setAndroidSecureScreen(false);
+      return;
+    }
+    try {
+      await showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (ctx) => AlertDialog(
+          title: Row(
+            children: [
+              const Icon(Icons.lock_clock_rounded, size: 20, color: DuoColors.emerald),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  isFa ? 'پیام یک‌بار مصرف' : 'View-Once Message',
+                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+                ),
+              ),
+            ],
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                decoration: BoxDecoration(
+                  color: DuoColors.emerald.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.verified_user_outlined, size: 15, color: DuoColors.emerald),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        isFa
+                            ? 'محافظت خودکار ضد اسکرین‌شات در این پنجره فعال است'
+                            : 'Automatic screenshot protection active while viewing',
+                        style: const TextStyle(fontSize: 11.5, color: DuoColors.emerald, fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 16),
+              Text(msg.text, style: const TextStyle(fontSize: 15, height: 1.5)),
+            ],
+          ),
+          actions: [
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: Text(isFa ? 'بستن و محو کردن' : 'Close & Burn'),
+            ),
+          ],
+        ),
+      );
+    } finally {
+      await _setAndroidSecureScreen(false);
+      widget.store.consumeViewOnce(msg.id);
+    }
+  }
+
   void _sendText() {
     final text = _composer.text.trim();
     if (text.isEmpty) return;
@@ -735,7 +810,7 @@ class _MessengerScreenState extends State<MessengerScreen> {
           widget.store.toggleReaction(msg.id, '❤️');
         },
         onTap: msg.isViewOnce && !msg.viewOnceConsumed
-            ? () => widget.store.consumeViewOnce(msg.id)
+            ? () => _openSecureViewOnce(msg)
             : null,
         onLongPress: () => _showMessageActions(msg),
         onSecondaryTap: () => _showMessageActions(msg),

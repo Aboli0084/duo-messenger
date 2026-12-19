@@ -85,6 +85,32 @@ class FirestoreDiscoverService {
     return 'duo_$suffix';
   }
 
+  /// Fetches the authenticated user's own saved profile from Firestore (used on Sign-In / Reinstall so server data is never overwritten by Gmail defaults).
+  Future<RealDiscoverUser?> fetchMyPublicProfile({
+    required String idToken,
+    required String uid,
+  }) async {
+    if (projectId.isEmpty || idToken.isEmpty || uid.isEmpty) return null;
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
+    try {
+      final uri = Uri.parse('$_base/public_profiles/$uid');
+      final req = await client.getUrl(uri);
+      req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $idToken');
+      final res = await req.close();
+      final body = await utf8.decodeStream(res);
+      if (res.statusCode < 200 || res.statusCode >= 300) return null;
+      final decoded = jsonDecode(body);
+      if (decoded is! Map<String, dynamic>) return null;
+      final fields = decoded['fields'] as Map<String, dynamic>?;
+      if (fields == null) return null;
+      return _parseProfileFields(fields);
+    } catch (_) {
+      return null;
+    } finally {
+      client.close(force: true);
+    }
+  }
+
   /// Publishes or updates the authenticated user's public Discover profile in Firestore.
   Future<bool> upsertPublicProfile({
     required String idToken,
@@ -470,6 +496,24 @@ class FirestoreDiscoverService {
     } finally {
       client.close(force: true);
     }
+  }
+
+  RealDiscoverUser _parseProfileFields(Map<String, dynamic> fields) {
+    final age = int.tryParse((fields['age'] as Map<String, dynamic>?)?['integerValue']?.toString() ?? '') ?? 18;
+    return RealDiscoverUser(
+      uid: _str(fields, 'uid'),
+      displayName: _str(fields, 'displayName', fallback: 'DUO Member'),
+      username: _str(fields, 'username', fallback: 'user'),
+      gender: _str(fields, 'gender', fallback: 'male'),
+      lookingFor: _str(fields, 'lookingFor', fallback: 'any'),
+      age: age.clamp(18, 120),
+      approxCity: _str(fields, 'approxCity', fallback: ''),
+      bio: _str(fields, 'bio', fallback: ''),
+      languages: _strList(fields, 'languages'),
+      interests: _strList(fields, 'interests'),
+      hidden: (fields['hidden'] as Map<String, dynamic>?)?['booleanValue'] as bool? ?? false,
+      inviteCode: _str(fields, 'inviteCode'),
+    );
   }
 
   String _str(Map<String, dynamic> fields, String key, {String fallback = ''}) {
