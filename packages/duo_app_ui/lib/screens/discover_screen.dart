@@ -60,10 +60,7 @@ class _DiscoverHubScreenState extends State<DiscoverHubScreen> with SingleTicker
       .toList();
 
   void _likeCandidate(RealDiscoverUser c) {
-    setState(() {
-      widget.store.likedUids.add(c.uid);
-      _dragX = 0;
-    });
+    setState(() => _dragX = 0);
     _showMutualMatchDialog(c);
   }
 

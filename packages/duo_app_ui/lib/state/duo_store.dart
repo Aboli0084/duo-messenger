@@ -583,6 +583,21 @@ class DuoStore extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Guarantees a valid Firebase ID token (waits/refreshes from refreshToken if null or expired).
+  Future<String?> ensureFreshToken({bool forceRefresh = false}) async {
+    if (!forceRefresh && activeIdToken != null && activeIdToken!.isNotEmpty) {
+      return activeIdToken;
+    }
+    if (activeRefreshToken != null && activeRefreshToken!.isNotEmpty) {
+      final fresh = await authService.refreshIdToken(activeRefreshToken!);
+      if (fresh != null && fresh.isNotEmpty) {
+        activeIdToken = fresh;
+        return activeIdToken;
+      }
+    }
+    return activeIdToken;
+  }
+
   void _startLiveSync() {
     _liveSyncTimer?.cancel();
     _liveSyncTimer = Timer.periodic(const Duration(milliseconds: 1500), (_) => _pollCloudSync());
@@ -647,22 +662,22 @@ class DuoStore extends ChangeNotifier {
 
   /// Sends a REAL 2-way Discover connection request (`status: 'pending'`). Chat will NOT open until the other user accepts!
   Future<({bool ok, String message})> sendDiscoverRequest(RealDiscoverUser candidate) async {
-    if (activeIdToken == null || userUid.isEmpty) {
+    final token = await ensureFreshToken();
+    if (token == null || userUid.isEmpty) {
       return (ok: false, message: isFa ? 'ابتدا وارد حساب تاییدشده خود شوید.' : 'Please sign in first.');
     }
     var rec = await discoverService.sendConnectionRequest(
-      idToken: activeIdToken!,
+      idToken: token,
       myUid: userUid,
       myName: userDisplayName.isEmpty ? 'DUO User' : userDisplayName,
       partnerUid: candidate.uid,
       partnerName: candidate.displayName,
     );
-    if (rec == null && activeRefreshToken != null && activeRefreshToken!.isNotEmpty) {
-      final fresh = await authService.refreshIdToken(activeRefreshToken!);
+    if (rec == null) {
+      final fresh = await ensureFreshToken(forceRefresh: true);
       if (fresh != null) {
-        activeIdToken = fresh;
         rec = await discoverService.sendConnectionRequest(
-          idToken: activeIdToken!,
+          idToken: fresh,
           myUid: userUid,
           myName: userDisplayName.isEmpty ? 'DUO User' : userDisplayName,
           partnerUid: candidate.uid,
@@ -673,6 +688,7 @@ class DuoStore extends ChangeNotifier {
     if (rec == null) {
       return (ok: false, message: isFa ? 'ارسال درخواست ناموفق بود. دوباره تلاش کنید.' : 'Could not send request.');
     }
+    likedUids.add(candidate.uid);
     directRequestedUids.add(candidate.uid);
     outgoingRequests = [...outgoingRequests.where((p) => p.pairId != rec!.pairId), rec];
     notifyListeners();
@@ -855,8 +871,15 @@ class DuoStore extends ChangeNotifier {
       return (ok: false, message: isFa ? 'نمی‌توانید به کد دعوت خودتان متصل شوید' : 'Cannot pair with your own code');
     }
 
-    if (activeIdToken != null && userUid.isNotEmpty) {
-      final target = await discoverService.lookupPairCode(idToken: activeIdToken!, code: code);
+    final token = await ensureFreshToken();
+    if (token != null && userUid.isNotEmpty) {
+      var target = await discoverService.lookupPairCode(idToken: token, code: code);
+      if (target == null) {
+        final refreshed = await ensureFreshToken(forceRefresh: true);
+        if (refreshed != null) {
+          target = await discoverService.lookupPairCode(idToken: refreshed, code: code);
+        }
+      }
       if (target != null && target.uid != userUid) {
         final pair = await discoverService.createLivePair(
           idToken: activeIdToken!,
@@ -877,10 +900,16 @@ class DuoStore extends ChangeNotifier {
           );
         }
       }
+      if (target != null && target.uid == userUid) {
+        return (
+          ok: false,
+          message: isFa ? 'نمی‌توانید به اکانت خودتان متصل شوید. با دو ایمیل متفاوت تست کنید.' : 'Cannot connect to your own account. Use two different accounts.',
+        );
+      }
       return (
         ok: false,
         message: isFa
-            ? 'کد دعوت در سرور پیدا نشد. مطمئن شوید پارتنر شما وارد اکانت تاییدشده خودش شده است.'
+            ? 'کد دعوت در سرور پیدا نشد. مطمئن شوید پارتنر شما با اکانت تاییدشده وارد شده است.'
             : 'Invite code not found on server. Make sure your partner is signed in.',
       );
     }
@@ -915,9 +944,10 @@ class DuoStore extends ChangeNotifier {
   }
 
   Future<void> syncPublicDiscoverProfile() async {
-    if (activeIdToken == null || userUid.isEmpty) return;
+    final token = await ensureFreshToken();
+    if (token == null || userUid.isEmpty) return;
     await discoverService.upsertPublicProfile(
-      idToken: activeIdToken!,
+      idToken: token,
       profile: RealDiscoverUser(
         uid: userUid,
         displayName: userDisplayName.isEmpty ? 'DUO Member' : userDisplayName,
@@ -935,7 +965,7 @@ class DuoStore extends ChangeNotifier {
     );
     if (!hasActivePartner && inviteCode.isNotEmpty) {
       await discoverService.publishPairCode(
-        idToken: activeIdToken!,
+        idToken: token,
         code: inviteCode,
         uid: userUid,
         displayName: userDisplayName.isEmpty ? 'DUO Member' : userDisplayName,
@@ -943,7 +973,7 @@ class DuoStore extends ChangeNotifier {
     }
     if (!hasActivePartner && burnInviteCode != null && burnInviteCode!.isNotEmpty) {
       await discoverService.publishPairCode(
-        idToken: activeIdToken!,
+        idToken: token,
         code: burnInviteCode!,
         uid: userUid,
         displayName: userDisplayName.isEmpty ? 'DUO Member' : userDisplayName,
@@ -952,17 +982,29 @@ class DuoStore extends ChangeNotifier {
   }
 
   Future<void> refreshDiscoverProfiles() async {
-    if (activeIdToken == null) {
+    loadingDiscover = true;
+    notifyListeners();
+    final token = await ensureFreshToken();
+    if (token == null || userUid.isEmpty) {
       discoverUsers = [];
+      loadingDiscover = false;
       notifyListeners();
       return;
     }
-    loadingDiscover = true;
-    notifyListeners();
-    discoverUsers = await discoverService.fetchPublicProfiles(
-      idToken: activeIdToken!,
+    var list = await discoverService.fetchPublicProfiles(
+      idToken: token,
       excludeUid: userUid,
     );
+    if (list.isEmpty) {
+      final fresh = await ensureFreshToken(forceRefresh: true);
+      if (fresh != null) {
+        list = await discoverService.fetchPublicProfiles(
+          idToken: fresh,
+          excludeUid: userUid,
+        );
+      }
+    }
+    discoverUsers = list;
     loadingDiscover = false;
     notifyListeners();
   }
@@ -990,9 +1032,15 @@ class DuoStore extends ChangeNotifier {
     activePairId = '';
     partnerUid = '';
     partnerDisplayName = '';
+    likedUids.clear();
+    passedUids.clear();
+    directRequestedUids.clear();
     messages.clear();
     memories.clear();
     timeline.clear();
+    // Re-publish profile with hidden=false and re-register invite code immediately!
+    syncPublicDiscoverProfile();
+    refreshDiscoverProfiles();
     moments.clear();
     sharedList.clear();
     letters.clear();
@@ -1223,11 +1271,31 @@ class DuoStore extends ChangeNotifier {
     notifyListeners();
   }
 
-  void generateBurnAfterUseInvite() {
+  Future<void> generateBurnAfterUseInvite() async {
     final hex = DateTime.now().microsecondsSinceEpoch.toRadixString(16).toUpperCase();
     burnInviteCode = 'DUO-${hex.substring(hex.length - 8)}';
     burnInviteExpiresAt = DateTime.now().add(const Duration(hours: 1));
     notifyListeners();
+    final token = await ensureFreshToken();
+    if (token != null && userUid.isNotEmpty) {
+      final ok = await discoverService.publishPairCode(
+        idToken: token,
+        code: burnInviteCode!,
+        uid: userUid,
+        displayName: userDisplayName.isEmpty ? 'DUO Member' : userDisplayName,
+      );
+      if (!ok) {
+        final fresh = await ensureFreshToken(forceRefresh: true);
+        if (fresh != null) {
+          await discoverService.publishPairCode(
+            idToken: fresh,
+            code: burnInviteCode!,
+            uid: userUid,
+            displayName: userDisplayName.isEmpty ? 'DUO Member' : userDisplayName,
+          );
+        }
+      }
+    }
   }
 
   int computeLocalMediaBytes() {

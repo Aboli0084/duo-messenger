@@ -235,7 +235,7 @@ class FirestoreDiscoverService {
   }) async {
     if (projectId.isEmpty || idToken.isEmpty || myUid.isEmpty || partnerUid.isEmpty) return null;
     final sorted = [myUid, partnerUid]..sort();
-    final pairId = '${sorted[0]}_${sorted[1]}';
+    final pairId = '${sorted[0]}_${sorted[1]}_${DateTime.now().millisecondsSinceEpoch}';
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 12);
     try {
       final uri = Uri.parse('$_base/live_pairs/$pairId');
@@ -281,7 +281,7 @@ class FirestoreDiscoverService {
   }) async {
     if (projectId.isEmpty || idToken.isEmpty || myUid.isEmpty || partnerUid.isEmpty || myUid == partnerUid) return null;
     final sorted = [myUid, partnerUid]..sort();
-    final pairId = '${sorted[0]}_${sorted[1]}';
+    final pairId = '${sorted[0]}_${sorted[1]}_${DateTime.now().millisecondsSinceEpoch}';
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 12);
     try {
       final uri = Uri.parse('$_base/live_pairs/$pairId');
