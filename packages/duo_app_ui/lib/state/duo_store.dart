@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:typed_data';
 import 'package:crypto_core/crypto_core.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:localization/localization.dart';
 import 'package:shared_models/shared_models.dart';
 import '../services/firebase_auth_service.dart';
@@ -348,6 +349,22 @@ class DatePlan {
       );
 }
 
+class IncomingCallSignal {
+  final String callId;
+  final String callerName;
+  final bool isVideo;
+  final String sdp;
+  final int createdAtMs;
+
+  const IncomingCallSignal({
+    required this.callId,
+    required this.callerName,
+    required this.isVideo,
+    required this.sdp,
+    required this.createdAtMs,
+  });
+}
+
 class CallHistoryEntry {
   final String id;
   final bool isVideo;
@@ -603,6 +620,72 @@ class DuoStore extends ChangeNotifier {
     _liveSyncTimer = Timer.periodic(const Duration(milliseconds: 1500), (_) => _pollCloudSync());
   }
 
+  static const _nativeChannel = MethodChannel('app.duo.messenger/security');
+  bool isAppInBackground = false;
+  IncomingCallSignal? incomingCall;
+  String? activeCallId;
+  String? activeCallAnswerSdp;
+  final List<Map<String, dynamic>> incomingIceCandidates = [];
+  bool remoteCallEnded = false;
+  final Set<String> _handledSignalIds = {};
+
+  Future<void> triggerNativeNotification({
+    required String title,
+    required String body,
+    bool isCall = false,
+  }) async {
+    try {
+      await _nativeChannel.invokeMethod<void>('showNotification', {
+        'title': title,
+        'body': body,
+        'isCall': isCall,
+      });
+    } catch (_) {}
+  }
+
+  Future<void> sendCallSignal({
+    required String type,
+    required Map<String, dynamic> data,
+  }) async {
+    if (!hasActivePartner || userUid.isEmpty) return;
+    final token = await ensureFreshToken();
+    if (token == null || activePairId.isEmpty) return;
+    final now = DateTime.now();
+    final msgId = 'sig-${now.microsecondsSinceEpoch}';
+    _handledSignalIds.add(msgId);
+    final remoteMsg = LiveRemoteMessage(
+      id: msgId,
+      senderUid: userUid,
+      type: type,
+      bodyB64: base64Encode(utf8.encode(jsonEncode(data))),
+      createdAtMs: now.millisecondsSinceEpoch,
+    );
+    var ok = await discoverService.pushLiveMessage(idToken: token, pairId: activePairId, msg: remoteMsg);
+    if (!ok) {
+      final fresh = await ensureFreshToken(forceRefresh: true);
+      if (fresh != null) {
+        await discoverService.pushLiveMessage(idToken: fresh, pairId: activePairId, msg: remoteMsg);
+      }
+    }
+  }
+
+  void dismissIncomingCall({bool sendDecline = false}) {
+    final c = incomingCall;
+    incomingCall = null;
+    if (sendDecline && c != null) {
+      sendCallSignal(type: 'call_end', data: {'callId': c.callId});
+    }
+    notifyListeners();
+  }
+
+  void resetActiveCallSignaling(String callId) {
+    activeCallId = callId;
+    activeCallAnswerSdp = null;
+    incomingIceCandidates.clear();
+    remoteCallEnded = false;
+  }
+
+  bool lastCloudSyncOk = true;
   int _syncTick = 0;
   String _lastAppliedCoupleSyncId = '';
 
@@ -748,7 +831,17 @@ class DuoStore extends ChangeNotifier {
           remote = await discoverService.fetchLiveMessages(idToken: fresh, pairId: activePairId);
         }
       }
-      if (remote == null) return;
+      if (remote == null) {
+        if (lastCloudSyncOk) {
+          lastCloudSyncOk = false;
+          notifyListeners();
+        }
+        return;
+      }
+      if (!lastCloudSyncOk) {
+        lastCloudSyncOk = true;
+        notifyListeners();
+      }
       bool changed = false;
       final existingIds = messages.map((m) => m.id).toSet();
       LiveRemoteMessage? newestCoupleSync;
@@ -759,6 +852,83 @@ class DuoStore extends ChangeNotifier {
           }
           continue;
         }
+        // Live Reactions / Edits / Delete-for-Everyone events
+        if (rm.type == 'msg_event') {
+          if (_handledSignalIds.contains(rm.id)) continue;
+          _handledSignalIds.add(rm.id);
+          if (rm.senderUid != userUid) {
+            try {
+              final ev = jsonDecode(utf8.decode(base64Decode(rm.bodyB64))) as Map<String, dynamic>;
+              final action = ev['action'] as String? ?? '';
+              final targetId = ev['targetId'] as String? ?? '';
+              final idx = messages.indexWhere((m) => m.id == targetId);
+              if (idx >= 0) {
+                if (action == 'react') {
+                  final emoji = ev['emoji'] as String? ?? '❤️';
+                  final list = List<String>.from(messages[idx].reactions);
+                  if (list.contains(emoji)) {
+                    list.remove(emoji);
+                  } else {
+                    list.add(emoji);
+                  }
+                  messages[idx] = messages[idx].copyWith(reactions: list);
+                  changed = true;
+                } else if (action == 'edit') {
+                  final newText = ev['text'] as String? ?? '';
+                  if (newText.isNotEmpty) {
+                    messages[idx] = messages[idx].copyWith(text: newText, isEdited: true);
+                    changed = true;
+                  }
+                } else if (action == 'delete') {
+                  messages.removeAt(idx);
+                  changed = true;
+                }
+              }
+            } catch (_) {}
+          }
+          continue;
+        }
+        // Live 2-Device WebRTC Call Signaling
+        if (rm.type == 'call_offer' || rm.type == 'call_answer' || rm.type == 'call_ice' || rm.type == 'call_end') {
+          if (_handledSignalIds.contains(rm.id)) continue;
+          _handledSignalIds.add(rm.id);
+          if (rm.senderUid == userUid) continue;
+          try {
+            final ev = jsonDecode(utf8.decode(base64Decode(rm.bodyB64))) as Map<String, dynamic>;
+            final callId = ev['callId'] as String? ?? '';
+            final ageMs = DateTime.now().millisecondsSinceEpoch - rm.createdAtMs;
+            if (rm.type == 'call_offer' && ageMs < 60000) {
+              final isVid = ev['isVideo'] as bool? ?? false;
+              incomingCall = IncomingCallSignal(
+                callId: callId,
+                callerName: partnerDisplayName.isEmpty ? 'DUO Partner' : partnerDisplayName,
+                isVideo: isVid,
+                sdp: ev['sdp'] as String? ?? '',
+                createdAtMs: rm.createdAtMs,
+              );
+              triggerNativeNotification(
+                title: isFa
+                    ? (isVid ? 'تماس تصویری ورودی' : 'تماس صوتی ورودی')
+                    : (isVid ? 'Incoming Video Call' : 'Incoming Voice Call'),
+                body: '${partnerDisplayName.isEmpty ? 'DUO' : partnerDisplayName} ...',
+                isCall: true,
+              );
+              changed = true;
+            } else if (rm.type == 'call_answer' && callId == activeCallId) {
+              activeCallAnswerSdp = ev['sdp'] as String?;
+              changed = true;
+            } else if (rm.type == 'call_ice' && (callId == activeCallId || callId == incomingCall?.callId)) {
+              incomingIceCandidates.add(ev);
+              changed = true;
+            } else if (rm.type == 'call_end') {
+              if (incomingCall?.callId == callId) incomingCall = null;
+              if (activeCallId == callId) remoteCallEnded = true;
+              changed = true;
+            }
+          } catch (_) {}
+          continue;
+        }
+
         final serverTime = DateTime.fromMillisecondsSinceEpoch(
           rm.createdAtMs > 0 ? rm.createdAtMs : DateTime.now().millisecondsSinceEpoch,
         );
@@ -793,20 +963,51 @@ class DuoStore extends ChangeNotifier {
           }
           continue;
         }
-        String decoded = '';
+        String decodedText = '';
+        String? replyToId;
+        String? replyPreview;
+        int? durationSec;
+        String? fileName;
+        bool isSilent = false;
+        bool isViewOnce = false;
         try {
-          decoded = utf8.decode(base64Decode(rm.bodyB64));
+          final rawStr = utf8.decode(base64Decode(rm.bodyB64));
+          if (rawStr.startsWith('{') && rawStr.contains('"v":2')) {
+            final env = jsonDecode(rawStr) as Map<String, dynamic>;
+            decodedText = env['text'] as String? ?? '';
+            replyToId = env['replyToId'] as String?;
+            replyPreview = env['replyPreview'] as String?;
+            durationSec = env['durationSec'] as int?;
+            fileName = env['fileName'] as String?;
+            isSilent = env['isSilent'] as bool? ?? false;
+            isViewOnce = env['isViewOnce'] as bool? ?? false;
+          } else {
+            decodedText = rawStr;
+          }
         } catch (_) {
-          decoded = rm.bodyB64;
+          decodedText = rm.bodyB64;
         }
+        final isPartnerMsg = rm.senderUid != userUid;
         messages.add(ChatMessageItem(
           id: rm.id,
-          senderUid: rm.senderUid == userUid ? 'me' : 'partner',
+          senderUid: isPartnerMsg ? 'partner' : 'me',
           type: MessageType.values.firstWhere((e) => e.name == rm.type, orElse: () => MessageType.text),
           state: MessageState.delivered,
-          text: decoded,
+          text: decodedText,
+          replyToId: replyToId,
+          replyPreview: replyPreview,
+          durationSec: durationSec,
+          fileName: fileName,
+          isSilent: isSilent,
+          isViewOnce: isViewOnce,
           createdAt: serverTime,
         ));
+        if (isPartnerMsg && !isSilent && isAppInBackground) {
+          triggerNativeNotification(
+            title: partnerDisplayName.isEmpty ? 'DUO' : partnerDisplayName,
+            body: isViewOnce ? (isFa ? 'پیام یک‌بار مصرف جدید' : 'New view-once message') : decodedText,
+          );
+        }
         changed = true;
       }
       if (newestCoupleSync != null &&
@@ -1342,10 +1543,20 @@ class DuoStore extends ChangeNotifier {
     notifyListeners();
 
     if (!isOfflineMode && userUid.isNotEmpty) {
+      final envelope = jsonEncode({
+        'v': 2,
+        'text': text,
+        if (replyToId != null) 'replyToId': replyToId,
+        if (replyPreview != null) 'replyPreview': replyPreview,
+        if (durationSec != null) 'durationSec': durationSec,
+        if (fileName != null) 'fileName': fileName,
+        if (isSilent) 'isSilent': true,
+        if (isViewOnce) 'isViewOnce': true,
+      });
       _pushMessageWithRetry(
         msgId: msgId,
         type: type,
-        text: text,
+        text: envelope,
         createdAtMs: now.millisecondsSinceEpoch,
       );
     }
@@ -1497,6 +1708,7 @@ class DuoStore extends ChangeNotifier {
     if (idx >= 0) {
       messages[idx] = messages[idx].copyWith(text: newText, isEdited: true);
       _persist();
+      sendCallSignal(type: 'msg_event', data: {'action': 'edit', 'targetId': id, 'text': newText});
       notifyListeners();
     }
   }
@@ -1512,6 +1724,7 @@ class DuoStore extends ChangeNotifier {
     }
     messages[idx] = messages[idx].copyWith(reactions: list);
     _persist();
+    sendCallSignal(type: 'msg_event', data: {'action': 'react', 'targetId': id, 'emoji': emoji});
     notifyListeners();
   }
 
@@ -1527,6 +1740,9 @@ class DuoStore extends ChangeNotifier {
   void deleteMessage(String id, {required bool forEveryone}) {
     messages.removeWhere((m) => m.id == id);
     _persist();
+    if (forEveryone) {
+      sendCallSignal(type: 'msg_event', data: {'action': 'delete', 'targetId': id});
+    }
     notifyListeners();
   }
 

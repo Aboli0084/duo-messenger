@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:localization/localization.dart';
 import 'screens/auth_pairing_screen.dart';
+import 'screens/call_screen.dart';
 import 'screens/couple_space_hub.dart';
 import 'screens/discover_screen.dart';
 import 'screens/invite_link_sheet.dart';
@@ -25,7 +26,7 @@ class DuoApplication extends StatefulWidget {
   State<DuoApplication> createState() => _DuoApplicationState();
 }
 
-class _DuoApplicationState extends State<DuoApplication> {
+class _DuoApplicationState extends State<DuoApplication> with WidgetsBindingObserver {
   final DuoStore _store = DuoStore();
   int _navIndex = 0;
   bool _showInspector = false;
@@ -34,8 +35,14 @@ class _DuoApplicationState extends State<DuoApplication> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _store.addListener(_onStoreChanged);
     _store.initialize();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _store.isAppInBackground = state != AppLifecycleState.resumed;
   }
 
   void _onStoreChanged() {
@@ -51,6 +58,7 @@ class _DuoApplicationState extends State<DuoApplication> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _store.removeListener(_onStoreChanged);
     _store.dispose();
     super.dispose();
@@ -405,6 +413,70 @@ class _DuoApplicationState extends State<DuoApplication> {
   }
 
   Widget _buildConnectionNoticeBanner(BuildContext context) {
+    final call = _store.incomingCall;
+    if (call != null) {
+      final isFa = _store.isFa;
+      return Material(
+        color: const Color(0xFF101820),
+        child: SafeArea(
+          bottom: false,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            decoration: const BoxDecoration(
+              border: Border(bottom: BorderSide(color: DuoColors.emerald, width: 1.2)),
+            ),
+            child: Row(
+              children: [
+                Icon(call.isVideo ? Icons.videocam_rounded : Icons.call_rounded, color: DuoColors.emerald, size: 22),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        call.callerName,
+                        style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 13.5),
+                      ),
+                      Text(
+                        isFa
+                            ? (call.isVideo ? 'تماس تصویری ورودی...' : 'تماس صوتی ورودی...')
+                            : (call.isVideo ? 'Incoming video call...' : 'Incoming voice call...'),
+                        style: const TextStyle(color: Colors.white70, fontSize: 11.5),
+                      ),
+                    ],
+                  ),
+                ),
+                IconButton.filled(
+                  style: IconButton.styleFrom(backgroundColor: DuoColors.crimson, foregroundColor: Colors.white),
+                  icon: const Icon(Icons.call_end_rounded, size: 18),
+                  onPressed: () => _store.dismissIncomingCall(sendDecline: true),
+                ),
+                const SizedBox(width: 8),
+                IconButton.filled(
+                  style: IconButton.styleFrom(backgroundColor: DuoColors.emerald, foregroundColor: Colors.black),
+                  icon: const Icon(Icons.call_rounded, size: 18),
+                  onPressed: () {
+                    final accepted = call;
+                    _store.dismissIncomingCall(sendDecline: false);
+                    Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => DuoCallScreen(
+                          store: _store,
+                          isVideo: accepted.isVideo,
+                          incomingOffer: accepted,
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
     final notice = _store.connectionNotice;
     if (notice == null || notice.isEmpty) return const SizedBox.shrink();
     return Material(

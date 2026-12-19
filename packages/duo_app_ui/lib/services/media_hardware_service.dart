@@ -206,6 +206,54 @@ class MediaHardwareService {
     }
   }
 
+  /// Copies a local photo, video, voice, or file into the user's Downloads/DUO folder.
+  Future<String?> saveMediaToDownloads(String sourcePath, {String? preferredName}) async {
+    try {
+      final src = File(sourcePath);
+      if (!src.existsSync()) return null;
+      final name = (preferredName != null && preferredName.trim().isNotEmpty)
+          ? preferredName.trim()
+          : sourcePath.split(Platform.pathSeparator).last;
+      Directory destDir;
+      if (Platform.isAndroid) {
+        destDir = Directory('/storage/emulated/0/Download/DUO');
+      } else {
+        final home = Platform.environment['USERPROFILE'] ?? Platform.environment['HOME'] ?? Directory.systemTemp.path;
+        destDir = Directory('$home${Platform.pathSeparator}Downloads${Platform.pathSeparator}DUO');
+      }
+      if (!destDir.existsSync()) {
+        destDir.createSync(recursive: true);
+      }
+      final outPath = '${destDir.path}${Platform.pathSeparator}$name';
+      await src.copy(outPath);
+      return outPath;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Opens a recorded video or file using the OS native hardware player.
+  Future<bool> openMediaFile(String path) async {
+    try {
+      if (!File(path).existsSync()) return false;
+      if (Platform.isWindows) {
+        await Process.start('cmd', ['/c', 'start', '', path], runInShell: true);
+        return true;
+      }
+      if (Platform.isMacOS) {
+        await Process.start('open', [path]);
+        return true;
+      }
+      if (Platform.isLinux) {
+        await Process.start('xdg-open', [path]);
+        return true;
+      }
+      return false;
+    } catch (_) {
+      return false;
+    }
+  }
+
   Future<void> dispose() async {
     await _player.dispose();
     await _recorder.dispose();

@@ -5,14 +5,21 @@ import 'package:flutter_webrtc/flutter_webrtc.dart';
 import '../services/media_hardware_service.dart';
 import '../state/duo_store.dart';
 
-/// REAL WebRTC 1-to-1 Voice & Video Call Screen.
-/// Requests real OS camera & microphone permissions, renders live local camera via RTCVideoView,
-/// controls real audio/video MediaStreamTracks, and adapts quality (720p -> 360p -> Audio-Only).
+/// REAL 2-Device WebRTC 1-to-1 Voice & Video Call Screen.
+/// Requests real OS camera & microphone permissions, establishes RTCPeerConnection via live Firestore signaling
+/// (call_offer / call_answer / call_ice / call_end), renders remote + local video via RTCVideoView,
+/// and adapts quality (720p -> 360p -> Audio-Only).
 class DuoCallScreen extends StatefulWidget {
   final DuoStore store;
   final bool isVideo;
+  final IncomingCallSignal? incomingOffer;
 
-  const DuoCallScreen({super.key, required this.store, required this.isVideo});
+  const DuoCallScreen({
+    super.key,
+    required this.store,
+    required this.isVideo,
+    this.incomingOffer,
+  });
 
   @override
   State<DuoCallScreen> createState() => _DuoCallScreenState();
@@ -21,13 +28,21 @@ class DuoCallScreen extends StatefulWidget {
 class _DuoCallScreenState extends State<DuoCallScreen> {
   final MediaHardwareService _hardware = MediaHardwareService();
   final RTCVideoRenderer _localRenderer = RTCVideoRenderer();
+  final RTCVideoRenderer _remoteRenderer = RTCVideoRenderer();
+  RTCPeerConnection? _pc;
   MediaStream? _localStream;
+  MediaStream? _remoteStream;
 
+  late final String _callId;
   late bool _cameraOn;
   bool _muted = false;
   bool _speakerOn = true;
   bool _frontCamera = true;
   bool _permissionDenied = false;
+  bool _remoteConnected = false;
+  bool _appliedAnswer = false;
+  int _appliedIceCount = 0;
+  bool _ended = false;
   String _qualityTier = '720p HD (P2P)';
   int _seconds = 0;
   Timer? _timer;
@@ -36,14 +51,18 @@ class _DuoCallScreenState extends State<DuoCallScreen> {
   void initState() {
     super.initState();
     _cameraOn = widget.isVideo;
-    _initHardware();
+    _callId = widget.incomingOffer?.callId ?? 'call-${DateTime.now().microsecondsSinceEpoch}';
+    widget.store.resetActiveCallSignaling(_callId);
+    widget.store.addListener(_onSignalingUpdate);
+    _initHardwareAndWebRtc();
     _timer = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (mounted) setState(() => _seconds++);
+      if (mounted && _remoteConnected) setState(() => _seconds++);
     });
   }
 
-  Future<void> _initHardware() async {
+  Future<void> _initHardwareAndWebRtc() async {
     await _localRenderer.initialize();
+    await _remoteRenderer.initialize();
     final stream = await _hardware.openLocalCallStream(
       video: widget.isVideo,
       frontCamera: _frontCamera,
@@ -59,14 +78,117 @@ class _DuoCallScreenState extends State<DuoCallScreen> {
     _localStream = stream;
     _localRenderer.srcObject = stream;
     setState(() {});
+
+    try {
+      final pc = await createPeerConnection({
+        'iceServers': [
+          {'urls': 'stun:stun.cloudflare.com:3478'},
+          {'urls': 'stun:stun.l.google.com:19302'},
+        ],
+      });
+      _pc = pc;
+      for (final track in stream.getTracks()) {
+        await pc.addTrack(track, stream);
+      }
+      pc.onTrack = (event) {
+        if (event.streams.isNotEmpty && mounted) {
+          _remoteStream = event.streams.first;
+          _remoteRenderer.srcObject = _remoteStream;
+          setState(() => _remoteConnected = true);
+        }
+      };
+      pc.onConnectionState = (state) {
+        if (state == RTCPeerConnectionState.RTCPeerConnectionStateConnected && mounted) {
+          setState(() => _remoteConnected = true);
+        }
+      };
+      pc.onIceCandidate = (cand) {
+        if (cand.candidate != null && cand.candidate!.isNotEmpty) {
+          widget.store.sendCallSignal(
+            type: 'call_ice',
+            data: {
+              'callId': _callId,
+              'candidate': cand.candidate,
+              'sdpMid': cand.sdpMid,
+              'sdpMLineIndex': cand.sdpMLineIndex,
+            },
+          );
+        }
+      };
+
+      if (widget.incomingOffer == null) {
+        // Outgoing Call: create & publish SDP Offer so partner's device rings!
+        final offer = await pc.createOffer();
+        await pc.setLocalDescription(offer);
+        await widget.store.sendCallSignal(
+          type: 'call_offer',
+          data: {
+            'callId': _callId,
+            'isVideo': widget.isVideo,
+            'sdp': offer.sdp ?? '',
+          },
+        );
+      } else {
+        // Incoming Call: set caller's Offer, create & publish SDP Answer!
+        await pc.setRemoteDescription(RTCSessionDescription(widget.incomingOffer!.sdp, 'offer'));
+        final answer = await pc.createAnswer();
+        await pc.setLocalDescription(answer);
+        await widget.store.sendCallSignal(
+          type: 'call_answer',
+          data: {
+            'callId': _callId,
+            'sdp': answer.sdp ?? '',
+          },
+        );
+        if (mounted) setState(() => _remoteConnected = true);
+      }
+      _drainIncomingIce();
+    } catch (_) {}
+  }
+
+  Future<void> _onSignalingUpdate() async {
+    if (!mounted || _ended) return;
+    final store = widget.store;
+    if (store.remoteCallEnded) {
+      _endCall(fromRemote: true);
+      return;
+    }
+    if (!_appliedAnswer && store.activeCallAnswerSdp != null && _pc != null) {
+      _appliedAnswer = true;
+      try {
+        await _pc!.setRemoteDescription(RTCSessionDescription(store.activeCallAnswerSdp!, 'answer'));
+        if (mounted) setState(() => _remoteConnected = true);
+      } catch (_) {}
+    }
+    _drainIncomingIce();
+  }
+
+  Future<void> _drainIncomingIce() async {
+    final pc = _pc;
+    if (pc == null) return;
+    final list = widget.store.incomingIceCandidates;
+    while (_appliedIceCount < list.length) {
+      final ev = list[_appliedIceCount++];
+      try {
+        await pc.addCandidate(RTCIceCandidate(
+          ev['candidate'] as String? ?? '',
+          ev['sdpMid'] as String?,
+          ev['sdpMLineIndex'] as int?,
+        ));
+      } catch (_) {}
+    }
   }
 
   @override
   void dispose() {
+    widget.store.removeListener(_onSignalingUpdate);
     _timer?.cancel();
+    _pc?.close();
     _localStream?.getTracks().forEach((t) => t.stop());
     _localStream?.dispose();
+    _remoteStream?.dispose();
     _localRenderer.dispose();
+    _remoteRenderer.dispose();
     _hardware.dispose();
     super.dispose();
   }
@@ -115,16 +237,21 @@ class _DuoCallScreenState extends State<DuoCallScreen> {
     });
   }
 
-  void _endCall() {
+  void _endCall({bool fromRemote = false}) {
+    if (_ended) return;
+    _ended = true;
+    if (!fromRemote) {
+      widget.store.sendCallSignal(type: 'call_end', data: {'callId': _callId});
+    }
     widget.store.addCallRecord(CallHistoryEntry(
-      id: 'call-${DateTime.now().millisecondsSinceEpoch}',
+      id: _callId,
       isVideo: widget.isVideo,
-      outgoing: true,
+      outgoing: widget.incomingOffer == null,
       durationSeconds: _seconds,
       qualityAchieved: _qualityTier,
       timestamp: DateTime.now(),
     ));
-    Navigator.of(context).pop();
+    if (mounted) Navigator.of(context).pop();
   }
 
   String get _formattedDuration {
@@ -143,8 +270,15 @@ class _DuoCallScreenState extends State<DuoCallScreen> {
       backgroundColor: const Color(0xFF07070A),
       body: Stack(
         children: [
-          // REAL Live Camera Feed via WebRTC RTCVideoView
-          if (hasLiveVideo)
+          // REAL Live Remote + Local Camera Feed via WebRTC RTCVideoView
+          if (_remoteStream != null && widget.isVideo)
+            Positioned.fill(
+              child: RTCVideoView(
+                _remoteRenderer,
+                objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover,
+              ),
+            )
+          else if (hasLiveVideo)
             Positioned.fill(
               child: RTCVideoView(
                 _localRenderer,
@@ -223,7 +357,9 @@ class _DuoCallScreenState extends State<DuoCallScreen> {
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  '$_formattedDuration  •  ${_cameraOn ? (isFa ? 'دوربین و میکروفون فعال' : 'Camera & Mic Live') : (isFa ? 'تماس صوتی امن' : 'Encrypted Audio')}',
+                  !_remoteConnected
+                      ? (isFa ? 'در حال زنگ خوردن روی دستگاه پارتنر...' : 'Ringing partner...')
+                      : '$_formattedDuration  •  ${_cameraOn ? (isFa ? 'دوربین و میکروفون فعال' : 'Camera & Mic Live') : (isFa ? 'تماس صوتی متصل' : 'Audio Connected')}',
                   style: const TextStyle(color: Colors.white70, fontSize: 13.5),
                 ),
                 if (_permissionDenied) ...[

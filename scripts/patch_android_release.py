@@ -14,6 +14,8 @@ PERMS = """    <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES"/>
     <uses-permission android:name="android.permission.READ_MEDIA_VIDEO"/>
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO"/>
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <uses-permission android:name="android.permission.VIBRATE"/>
 """
 
 if "android.permission.RECORD_AUDIO" not in manifest:
@@ -33,30 +35,86 @@ if main_act.exists():
     main_act.write_text(
         """package app.duo.messenger.duo_mobile
 
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.os.Build
 import android.view.WindowManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
+    private val channelId = "duo_live_alerts"
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        ensureNotificationChannel()
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "app.duo.messenger/security")
             .setMethodCallHandler { call, result ->
-                if (call.method == "setSecureScreen") {
-                    val secure = call.arguments as? Boolean ?: false
-                    runOnUiThread {
-                        if (secure) {
-                            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-                        } else {
-                            window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                when (call.method) {
+                    "setSecureScreen" -> {
+                        val secure = call.arguments as? Boolean ?: false
+                        runOnUiThread {
+                            if (secure) {
+                                window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                            } else {
+                                window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                            }
                         }
+                        result.success(true)
                     }
-                    result.success(true)
-                } else {
-                    result.notImplemented()
+                    "showNotification" -> {
+                        val args = call.arguments as? Map<*, *>
+                        val title = args?.get("title") as? String ?: "DUO"
+                        val body = args?.get("body") as? String ?: ""
+                        val isCall = args?.get("isCall") as? Boolean ?: false
+                        showNativeNotification(title, body, isCall)
+                        result.success(true)
+                    }
+                    else -> result.notImplemented()
                 }
             }
+    }
+
+    private fun ensureNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            val ch = NotificationChannel(channelId, "DUO Messages & Calls", NotificationManager.IMPORTANCE_HIGH)
+            ch.enableVibration(true)
+            nm.createNotificationChannel(ch)
+        }
+    }
+
+    private fun showNativeNotification(title: String, body: String, isCall: Boolean) {
+        try {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            val intent = packageManager.getLaunchIntentForPackage(packageName) ?: Intent(this, MainActivity::class.java)
+            intent.flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            val piFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            } else {
+                PendingIntent.FLAG_UPDATE_CURRENT
+            }
+            val pi = PendingIntent.getActivity(this, 0, intent, piFlags)
+            val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                android.app.Notification.Builder(this, channelId)
+            } else {
+                @Suppress("DEPRECATION")
+                android.app.Notification.Builder(this)
+            }
+            builder
+                .setContentTitle(title)
+                .setContentText(body)
+                .setSmallIcon(android.R.drawable.ic_dialog_email)
+                .setContentIntent(pi)
+                .setAutoCancel(true)
+            val notifId = if (isCall) 2026 else (System.currentTimeMillis() % 100000).toInt()
+            nm.notify(notifId, builder.build())
+        } catch (_: Exception) {
+        }
     }
 }
 """,

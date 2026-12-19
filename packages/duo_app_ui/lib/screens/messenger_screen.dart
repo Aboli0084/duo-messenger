@@ -295,6 +295,15 @@ class _MessengerScreenState extends State<MessengerScreen> {
                     .toList(),
               ),
               const Divider(),
+              if (msg.mediaLocalPath != null && msg.mediaLocalPath!.isNotEmpty)
+                ListTile(
+                  leading: const Icon(Icons.download_rounded, color: DuoColors.emerald),
+                  title: Text(isFa ? 'ذخیره در حافظه دستگاه (دانلود)' : 'Save / Download to Device'),
+                  onTap: () async {
+                    Navigator.pop(ctx);
+                    await _saveMedia(msg);
+                  },
+                ),
               ListTile(
                 leading: const Icon(Icons.reply_rounded),
                 title: Text(isFa ? 'پاسخ (Reply)' : 'Reply'),
@@ -363,11 +372,9 @@ class _MessengerScreenState extends State<MessengerScreen> {
                 (m.fileName ?? '').toLowerCase().contains(_searchQuery.toLowerCase()))
             .toList();
 
-    final transportLabel = store.isOfflineMode
-        ? DuoStrings.t('status_offline', store.locale)
-        : (store.isP2PConnected
-            ? DuoStrings.t('status_p2p', store.locale)
-            : DuoStrings.t('status_offline_queue', store.locale));
+    final transportLabel = store.lastCloudSyncOk
+        ? (isFa ? 'آنلاین • رمزنگاری‌شده' : 'Online • Encrypted')
+        : (isFa ? 'در حال اتصال مجدد...' : 'Reconnecting...');
 
     return KeyboardListener(
       focusNode: FocusNode(),
@@ -431,9 +438,8 @@ class _MessengerScreenState extends State<MessengerScreen> {
                   const SizedBox(height: 2),
                   DuoTransportPill(
                     label: transportLabel,
-                    isP2P: store.isP2PConnected && !store.isOfflineMode,
-                    isOffline: store.isOfflineMode,
-                    onTap: store.toggleTransportMode,
+                    isP2P: store.lastCloudSyncOk,
+                    isOffline: !store.lastCloudSyncOk,
                   ),
                 ],
               ),
@@ -664,31 +670,34 @@ class _MessengerScreenState extends State<MessengerScreen> {
 
     Widget content;
     if (msg.type == MessageType.roundVideo) {
-      content = Container(
-        width: 204,
-        height: 204,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          gradient: const LinearGradient(colors: [Color(0xFF2B354B), Color(0xFF141822)]),
-          border: Border.all(color: DuoColors.darkAccent, width: 2.5),
-          boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.25), blurRadius: 16)],
-        ),
-        child: Stack(
-          alignment: Alignment.center,
-          children: [
-            const Icon(Icons.play_circle_filled_rounded, size: 54, color: Colors.white),
-            Positioned(
-              bottom: 14,
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-                decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(99)),
-                child: Text(
-                  '0:${(msg.durationSec ?? 15).toString().padLeft(2, '0')}',
-                  style: const TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.w700),
+      content = GestureDetector(
+        onTap: () => _openMediaOptions(msg),
+        child: Container(
+          width: 204,
+          height: 204,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            gradient: const LinearGradient(colors: [Color(0xFF1F1F24), Color(0xFF0A0A0D)]),
+            border: Border.all(color: Colors.white24, width: 2),
+            boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.25), blurRadius: 16)],
+          ),
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              const Icon(Icons.play_circle_filled_rounded, size: 54, color: Colors.white),
+              Positioned(
+                bottom: 14,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                  decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(99)),
+                  child: Text(
+                    '0:${(msg.durationSec ?? 15).toString().padLeft(2, '0')}',
+                    style: const TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.w700),
+                  ),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       );
     } else if (msg.type == MessageType.voice) {
@@ -1232,6 +1241,54 @@ class _MessengerScreenState extends State<MessengerScreen> {
                   Navigator.pop(ctx);
                 },
               ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _saveMedia(ChatMessageItem msg) async {
+    final isFa = widget.store.isFa;
+    final path = msg.mediaLocalPath;
+    if (path == null || path.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(isFa ? 'فایل محلی روی این دستگاه موجود نیست.' : 'Local media file not found.')),
+      );
+      return;
+    }
+    final saved = await _hardware.saveMediaToDownloads(path, preferredName: msg.fileName);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(saved != null
+            ? (isFa ? 'در پوشه Downloads/DUO ذخیره شد ✓' : 'Saved to Downloads/DUO ✓')
+            : (isFa ? 'خطا در ذخیره فایل' : 'Could not save file')),
+      ),
+    );
+  }
+
+  Future<void> _openMediaOptions(ChatMessageItem msg) async {
+    final isFa = widget.store.isFa;
+    final path = msg.mediaLocalPath;
+    if (path != null && path.isNotEmpty) {
+      final opened = await _hardware.openMediaFile(path);
+      if (opened || !mounted) return;
+    }
+    if (!mounted) return;
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.download_rounded, color: DuoColors.emerald),
+              title: Text(isFa ? 'ذخیره ویدیو در پوشه Downloads/DUO' : 'Save Video to Downloads/DUO'),
+              onTap: () {
+                Navigator.pop(ctx);
+                _saveMedia(msg);
+              },
+            ),
           ],
         ),
       ),
