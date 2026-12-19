@@ -604,6 +604,73 @@ class DuoStore extends ChangeNotifier {
   }
 
   int _syncTick = 0;
+  String _lastAppliedCoupleSyncId = '';
+
+  Future<void> _pushCoupleSpaceSync() async {
+    if (!hasActivePartner || userUid.isEmpty) return;
+    final token = await ensureFreshToken();
+    if (token == null || activePairId.isEmpty) return;
+    final payload = {
+      'memories': memories.map((e) => e.toJson()).toList(),
+      'timeline': timeline.map((e) => e.toJson()).toList(),
+      'moments': moments.map((e) => e.toJson()).toList(),
+      'sharedList': sharedList.map((e) => e.toJson()).toList(),
+      'letters': letters.map((e) => e.toJson()).toList(),
+      'moods': moods.map((e) => e.toJson()).toList(),
+      'datePlans': datePlans.map((e) => e.toJson()).toList(),
+      'questionAnswers': questionAnswers,
+      'customQuestions': customQuestions,
+    };
+    final b64 = base64Encode(utf8.encode(jsonEncode(payload)));
+    if (b64.length > 64000) return;
+    final now = DateTime.now();
+    final msgId = 'cs-${now.microsecondsSinceEpoch}';
+    _lastAppliedCoupleSyncId = msgId;
+    final remoteMsg = LiveRemoteMessage(
+      id: msgId,
+      senderUid: userUid,
+      type: 'couple_sync',
+      bodyB64: b64,
+      createdAtMs: now.millisecondsSinceEpoch,
+    );
+    var ok = await discoverService.pushLiveMessage(idToken: token, pairId: activePairId, msg: remoteMsg);
+    if (!ok) {
+      final fresh = await ensureFreshToken(forceRefresh: true);
+      if (fresh != null) {
+        await discoverService.pushLiveMessage(idToken: fresh, pairId: activePairId, msg: remoteMsg);
+      }
+    }
+  }
+
+  void _applyCoupleSpaceSync(Map<String, dynamic> raw) {
+    if (raw['memories'] is List) {
+      memories = (raw['memories'] as List<dynamic>).map((e) => MemoryEntry.fromJson(e as Map<String, dynamic>)).toList();
+    }
+    if (raw['timeline'] is List) {
+      timeline = (raw['timeline'] as List<dynamic>).map((e) => TimelineMilestone.fromJson(e as Map<String, dynamic>)).toList();
+    }
+    if (raw['moments'] is List) {
+      moments = (raw['moments'] as List<dynamic>).map((e) => MomentCountdown.fromJson(e as Map<String, dynamic>)).toList();
+    }
+    if (raw['sharedList'] is List) {
+      sharedList = (raw['sharedList'] as List<dynamic>).map((e) => SharedListItem.fromJson(e as Map<String, dynamic>)).toList();
+    }
+    if (raw['letters'] is List) {
+      letters = (raw['letters'] as List<dynamic>).map((e) => PrivateLetter.fromJson(e as Map<String, dynamic>)).toList();
+    }
+    if (raw['moods'] is List) {
+      moods = (raw['moods'] as List<dynamic>).map((e) => MoodEntry.fromJson(e as Map<String, dynamic>)).toList();
+    }
+    if (raw['datePlans'] is List) {
+      datePlans = (raw['datePlans'] as List<dynamic>).map((e) => DatePlan.fromJson(e as Map<String, dynamic>)).toList();
+    }
+    if (raw['questionAnswers'] is Map) {
+      questionAnswers = (raw['questionAnswers'] as Map<String, dynamic>).map((k, v) => MapEntry(k, v.toString()));
+    }
+    if (raw['customQuestions'] is List) {
+      customQuestions = (raw['customQuestions'] as List<dynamic>).cast<String>();
+    }
+  }
 
   Future<void> _pollCloudSync() async {
     if (!isAuthenticated || userUid.isEmpty) return;
@@ -611,8 +678,8 @@ class DuoStore extends ChangeNotifier {
     if (token == null || token.isEmpty) return;
     _syncTick++;
 
-    // Always reconcile active pair when unpaired, when activePairId is missing, or every 5th tick
-    if (!hasActivePartner || activePairId.isEmpty || _syncTick % 5 == 0) {
+    // Always reconcile active pair when unpaired, when activePairId is missing, or every 3rd tick (~4.5s)
+    if (!hasActivePartner || activePairId.isEmpty || _syncTick % 3 == 0) {
       final pairs = await discoverService.fetchMyLivePairs(idToken: token, myUid: userUid);
       final active = pairs.where((p) => p.status == 'active').toList()
         ..sort((a, b) => b.pairId.compareTo(a.pairId)); // Always pick the NEWEST active room on BOTH devices!
@@ -636,7 +703,32 @@ class DuoStore extends ChangeNotifier {
           await syncPublicDiscoverProfile();
           notifyListeners();
         }
-      } else if (!hasActivePartner) {
+      } else if (hasActivePartner) {
+        // The other partner disconnected! Immediately kick this device out of Chat & restore Discover.
+        hasActivePartner = false;
+        activePairId = '';
+        partnerUid = '';
+        partnerDisplayName = '';
+        _lastAppliedCoupleSyncId = '';
+        likedUids.clear();
+        passedUids.clear();
+        directRequestedUids.clear();
+        messages.clear();
+        memories.clear();
+        timeline.clear();
+        moments.clear();
+        sharedList.clear();
+        letters.clear();
+        moods.clear();
+        datePlans.clear();
+        questionAnswers.clear();
+        connectionNotice = isFa ? 'ارتباط توسط پارتنر قطع شد' : 'Partner disconnected';
+        await _persist();
+        await syncPublicDiscoverProfile();
+        await refreshDiscoverProfiles();
+        notifyListeners();
+        return;
+      } else {
         final newIncoming = pairs.where((p) => p.isIncomingFor(userUid)).toList();
         final newOutgoing = pairs.where((p) => p.isOutgoingFor(userUid)).toList();
         if (newIncoming.length != incomingRequests.length || newOutgoing.length != outgoingRequests.length) {
@@ -659,7 +751,14 @@ class DuoStore extends ChangeNotifier {
       if (remote == null) return;
       bool changed = false;
       final existingIds = messages.map((m) => m.id).toSet();
+      LiveRemoteMessage? newestCoupleSync;
       for (final rm in remote) {
+        if (rm.type == 'couple_sync') {
+          if (newestCoupleSync == null || rm.createdAtMs > newestCoupleSync.createdAtMs) {
+            newestCoupleSync = rm;
+          }
+          continue;
+        }
         if (existingIds.contains(rm.id)) continue;
         String decoded = '';
         try {
@@ -676,6 +775,16 @@ class DuoStore extends ChangeNotifier {
           createdAt: DateTime.fromMillisecondsSinceEpoch(rm.createdAtMs > 0 ? rm.createdAtMs : DateTime.now().millisecondsSinceEpoch),
         ));
         changed = true;
+      }
+      if (newestCoupleSync != null &&
+          newestCoupleSync.id != _lastAppliedCoupleSyncId &&
+          newestCoupleSync.senderUid != userUid) {
+        try {
+          final decoded = jsonDecode(utf8.decode(base64Decode(newestCoupleSync.bodyB64))) as Map<String, dynamic>;
+          _applyCoupleSpaceSync(decoded);
+          _lastAppliedCoupleSyncId = newestCoupleSync.id;
+          changed = true;
+        } catch (_) {}
       }
       if (changed) {
         messages.sort((a, b) => a.createdAt.compareTo(b.createdAt));
@@ -1404,10 +1513,11 @@ class DuoStore extends ChangeNotifier {
     sendMessage(type: MessageType.text, text: label, isSilent: true);
   }
 
-  // --- Couple Space CRUD ---
+  // --- Couple Space CRUD (Live 2-Device Synced) ---
   void addMemory(MemoryEntry entry) {
     memories.insert(0, entry);
     _persist();
+    _pushCoupleSpaceSync();
     notifyListeners();
   }
 
@@ -1425,6 +1535,7 @@ class DuoStore extends ChangeNotifier {
         colorSeed: m.colorSeed,
       );
       _persist();
+      _pushCoupleSpaceSync();
       notifyListeners();
     }
   }
@@ -1432,6 +1543,7 @@ class DuoStore extends ChangeNotifier {
   void addTimelineMilestone(TimelineMilestone item) {
     timeline.insert(0, item);
     _persist();
+    _pushCoupleSpaceSync();
     notifyListeners();
   }
 
@@ -1439,6 +1551,7 @@ class DuoStore extends ChangeNotifier {
     moments.add(item);
     moments.sort((a, b) => a.targetDate.compareTo(b.targetDate));
     _persist();
+    _pushCoupleSpaceSync();
     notifyListeners();
   }
 
@@ -1448,6 +1561,7 @@ class DuoStore extends ChangeNotifier {
       SharedListItem(id: 'sl-${DateTime.now().microsecondsSinceEpoch}', listType: listType, title: title),
     );
     _persist();
+    _pushCoupleSpaceSync();
     notifyListeners();
   }
 
@@ -1457,6 +1571,7 @@ class DuoStore extends ChangeNotifier {
       final item = sharedList[idx];
       sharedList[idx] = SharedListItem(id: item.id, listType: item.listType, title: item.title, done: !item.done);
       _persist();
+      _pushCoupleSpaceSync();
       notifyListeners();
     }
   }
@@ -1464,36 +1579,42 @@ class DuoStore extends ChangeNotifier {
   void removeSharedListItem(String id) {
     sharedList.removeWhere((e) => e.id == id);
     _persist();
+    _pushCoupleSpaceSync();
     notifyListeners();
   }
 
   void addLetter(PrivateLetter letter) {
     letters.insert(0, letter);
     _persist();
+    _pushCoupleSpaceSync();
     notifyListeners();
   }
 
   void saveQuestionAnswer(String question, String answer) {
     questionAnswers[question] = answer;
     _persist();
+    _pushCoupleSpaceSync();
     notifyListeners();
   }
 
   void addCustomQuestion(String question) {
     customQuestions.insert(0, question);
     _persist();
+    _pushCoupleSpaceSync();
     notifyListeners();
   }
 
   void addMood(String mood, String note) {
     moods.insert(0, MoodEntry(id: 'md-${DateTime.now().microsecondsSinceEpoch}', mood: mood, note: note, createdAt: DateTime.now()));
     _persist();
+    _pushCoupleSpaceSync();
     notifyListeners();
   }
 
   void addDatePlan(DatePlan plan) {
     datePlans.insert(0, plan);
     _persist();
+    _pushCoupleSpaceSync();
     notifyListeners();
   }
 
@@ -1510,6 +1631,7 @@ class DuoStore extends ChangeNotifier {
         votes: d.votes + 1,
       );
       _persist();
+      _pushCoupleSpaceSync();
       notifyListeners();
     }
   }

@@ -658,14 +658,31 @@ class _AuthOnboardingScreenState extends State<AuthOnboardingScreen> {
         ),
         const SizedBox(height: 10),
         DuoGradientButton(
+          loading: _loading,
           label: isFa ? 'شروع فضای دونفره' : 'Start Private Couple Space',
           icon: Icons.favorite_rounded,
           onPressed: _bilateralConsent
-              ? () => store.pairWithPartner(
-                    _partnerNameCtrl.text.trim().isEmpty
-                        ? (isFa ? 'پارتنر من' : 'My Partner')
-                        : _partnerNameCtrl.text.trim(),
-                  )
+              ? () async {
+                  if (_partnerCodeCtrl.text.trim().isEmpty) {
+                    setState(() => _error = isFa
+                        ? 'لطفاً کد دعوت پارتنرتان را وارد کنید یا از دکمه پایین وارد آشنایی شوید.'
+                        : 'Enter your partner’s invite code or explore Discover below.');
+                    return;
+                  }
+                  setState(() {
+                    _loading = true;
+                    _error = null;
+                  });
+                  final res = await store.connectByInviteCode(
+                    rawInput: _partnerCodeCtrl.text.trim(),
+                    fallbackName: _partnerNameCtrl.text.trim(),
+                  );
+                  if (!mounted) return;
+                  setState(() {
+                    _loading = false;
+                    if (!res.ok) _error = res.message;
+                  });
+                }
               : null,
         ),
         const SizedBox(height: 10),
