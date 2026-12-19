@@ -139,9 +139,7 @@ export default function AdminConsole() {
       <aside className="w-64 shrink-0 border-e border-borderSubtle bg-surface/95 p-5 flex flex-col justify-between">
         <div>
           <div className="flex items-center gap-3 pb-6 border-b border-borderSubtle">
-            <div className="h-10 w-10 rounded-2xl bg-gradient-to-br from-[#FF5E7E] to-[#FF8A65] flex items-center justify-center font-extrabold text-white shadow-lg shadow-[#FF5E7E]/25">
-              D
-            </div>
+            <img src="/logo.svg" alt="DUO Logo" className="h-10 w-10 rounded-2xl shadow-lg shadow-[#FF5E7E]/25" />
             <div>
               <div className="text-sm font-bold tracking-tight">DUO Operations</div>
               <div className="text-[11px] text-inkMuted">Zero-Knowledge Console</div>

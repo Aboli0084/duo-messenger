@@ -208,7 +208,7 @@ class _DuoApplicationState extends State<DuoApplication> {
             child: Column(
               children: [
                 const SizedBox(height: 18),
-                const DuoAvatar(name: 'D', size: 38),
+                const DuoLogo(size: 40),
                 const SizedBox(height: 26),
                 for (var i = 0; i < railTabs.length; i++)
                   Padding(

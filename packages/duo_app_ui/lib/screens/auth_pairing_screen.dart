@@ -236,7 +236,7 @@ class _AuthOnboardingScreenState extends State<AuthOnboardingScreen> {
                   padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
                   child: Row(
                     children: [
-                      const DuoAvatar(name: 'D', size: 36),
+                      const DuoLogo(size: 38),
                       const SizedBox(width: 10),
                       Text(
                         'DUO',
