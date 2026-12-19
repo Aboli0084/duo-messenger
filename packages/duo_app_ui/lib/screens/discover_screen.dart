@@ -151,52 +151,44 @@ class _DiscoverHubScreenState extends State<DiscoverHubScreen> with SingleTicker
     );
   }
 
-  void _showMutualMatchDialog(RealDiscoverUser c) {
+  Future<void> _showMutualMatchDialog(RealDiscoverUser c) async {
     final isFa = widget.store.isFa;
-    bool bilateralApproved = false;
-    showDialog<void>(
+    final confirmed = await showDialog<bool>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDlg) => AlertDialog(
-          title: Text(isFa ? 'تایید اتصال دوطرفه (۱-به-۱)' : 'Bilateral Connection'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              DuoAvatar(name: c.displayName, size: 70, gradient: _paletteFor(c)),
-              const SizedBox(height: 12),
-              Text(
-                isFa
-                    ? 'با تایید نهایی، فضای دونفره رمزنگاری‌شده با ${c.displayName} ایجاد می‌شود و هر دو از Discover خارج می‌شوید.'
-                    : 'Confirming creates your private 1-to-1 encrypted space with ${c.displayName} and exits Discover.',
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 10),
-              CheckboxListTile(
-                contentPadding: EdgeInsets.zero,
-                value: bilateralApproved,
-                onChanged: (v) => setDlg(() => bilateralApproved = v ?? false),
-                title: Text(
-                  isFa ? 'تایید نهایی اتصال خصوصی' : 'Confirm private 1-to-1 pairing',
-                  style: const TextStyle(fontSize: 12.5),
-                ),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx), child: Text(isFa ? 'انصراف' : 'Cancel')),
-            FilledButton(
-              onPressed: bilateralApproved
-                  ? () {
-                      Navigator.pop(ctx);
-                      widget.store.pairWithPartner(c.displayName);
-                    }
-                  : null,
-              child: Text(isFa ? 'تایید و شروع چت' : 'Confirm & Chat'),
+      builder: (ctx) => AlertDialog(
+        title: Text(isFa ? 'ارسال درخواست اتصال' : 'Send Connection Request'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            DuoAvatar(name: c.displayName, size: 70, gradient: _paletteFor(c)),
+            const SizedBox(height: 12),
+            Text(
+              isFa
+                  ? 'درخواست اتصال خصوصی برای ${c.displayName} ارسال می‌شود. گفتگو فقط پس از تایید و قبول او باز خواهد شد.'
+                  : 'A private 1-to-1 request will be sent to ${c.displayName}. Chat opens only after they accept.',
+              textAlign: TextAlign.center,
             ),
           ],
         ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(isFa ? 'انصراف' : 'Cancel')),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(isFa ? 'ارسال درخواست' : 'Send Request'),
+          ),
+        ],
       ),
     );
+    if (confirmed != true || !mounted) return;
+    final res = await widget.store.sendDiscoverRequest(c);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(res.message),
+        backgroundColor: res.ok ? DuoColors.emerald : DuoColors.crimson,
+      ),
+    );
+    if (res.ok) _tabs.animateTo(2);
   }
 
   @override
@@ -229,7 +221,11 @@ class _DiscoverHubScreenState extends State<DiscoverHubScreen> with SingleTicker
           tabs: [
             Tab(text: isFa ? 'مرور' : 'Browse'),
             Tab(text: isFa ? 'جستجو و فیلتر' : 'Search'),
-            Tab(text: isFa ? 'درخواست‌ها' : 'Requests'),
+            Tab(
+              text: store.incomingRequests.isEmpty
+                  ? (isFa ? 'درخواست‌ها' : 'Requests')
+                  : (isFa ? 'درخواست‌ها (${store.incomingRequests.length})' : 'Requests (${store.incomingRequests.length})'),
+            ),
           ],
         ),
       ),
@@ -514,34 +510,114 @@ class _DiscoverHubScreenState extends State<DiscoverHubScreen> with SingleTicker
   }
 
   Widget _buildRequestsTab(bool isFa) {
-    final sent = widget.store.discoverUsers
-        .where((c) => widget.store.directRequestedUids.contains(c.uid))
-        .toList();
+    final store = widget.store;
+    final incoming = store.incomingRequests;
+    final outgoing = store.outgoingRequests;
+
     return ListView(
       padding: const EdgeInsets.all(18),
       children: [
-        if (sent.isEmpty)
+        if (incoming.isEmpty && outgoing.isEmpty)
           Card(
             child: Padding(
               padding: const EdgeInsets.all(24),
               child: Text(
                 isFa
-                    ? 'درخواست فعالی وجود ندارد. درخواست‌ها پس از ۷ روز به‌صورت خودکار منقضی می‌شوند.'
-                    : 'No pending requests. Requests expire automatically after 7 days.',
+                    ? 'هیچ درخواست اتصال فعالی وجود ندارد. پس از ارسال درخواست، طرف مقابل باید آن را تایید کند تا چت باز شود.'
+                    : 'No pending requests. After sending a request, the other person must accept before chat opens.',
                 textAlign: TextAlign.center,
-                style: const TextStyle(color: DuoColors.darkInkMuted),
+                style: const TextStyle(color: DuoColors.darkInkMuted, height: 1.5),
               ),
             ),
-          )
-        else
-          for (final c in sent)
+          ),
+        if (incoming.isNotEmpty) ...[
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Text(
+              isFa ? 'درخواست‌های دریافتی (منتظر تایید شما)' : 'Incoming Requests',
+              style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: DuoColors.emerald),
+            ),
+          ),
+          for (final req in incoming)
             Card(
-              child: ListTile(
-                leading: DuoAvatar(name: c.displayName, gradient: _paletteFor(c)),
-                title: Text('${c.displayName} • ${_genderLabel(c.gender, isFa)}'),
-                subtitle: Text(isFa ? 'در انتظار تایید دوطرفه' : 'Awaiting bilateral consent'),
+              margin: const EdgeInsets.only(bottom: 10),
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        DuoAvatar(name: req.partnerNameFor(store.userUid), size: 46),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(req.partnerNameFor(store.userUid), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+                              Text(
+                                isFa ? 'درخواست ارتباط خصوصی ۱-به-۱ برای شما فرستاده است' : 'Sent you a private 1-to-1 connection request',
+                                style: const TextStyle(fontSize: 12, color: DuoColors.darkInkMuted),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton(
+                            onPressed: () => store.declineOrCancelRequest(req),
+                            child: Text(isFa ? 'رد کردن' : 'Decline'),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: FilledButton(
+                            onPressed: () async {
+                              final ok = await store.acceptIncomingRequest(req);
+                              if (!mounted) return;
+                              if (!ok) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(content: Text(isFa ? 'خطا در تایید درخواست' : 'Could not accept request')),
+                                );
+                              }
+                            },
+                            child: Text(isFa ? 'قبول و شروع چت ✓' : 'Accept & Chat ✓'),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
               ),
             ),
+          const SizedBox(height: 12),
+        ],
+        if (outgoing.isNotEmpty) ...[
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Text(
+              isFa ? 'درخواست‌های ارسالی شما (در انتظار تایید طرف مقابل)' : 'Sent Requests (Awaiting Approval)',
+              style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: DuoColors.darkInkMuted),
+            ),
+          ),
+          for (final req in outgoing)
+            Card(
+              margin: const EdgeInsets.only(bottom: 10),
+              child: ListTile(
+                leading: DuoAvatar(name: req.partnerNameFor(store.userUid)),
+                title: Text(req.partnerNameFor(store.userUid), style: const TextStyle(fontWeight: FontWeight.w700)),
+                subtitle: Text(isFa ? 'در انتظار تایید طرف مقابل...' : 'Waiting for their acceptance...'),
+                trailing: TextButton(
+                  onPressed: () => store.declineOrCancelRequest(req),
+                  child: Text(isFa ? 'لغو' : 'Cancel', style: const TextStyle(color: DuoColors.crimson)),
+                ),
+              ),
+            ),
+        ],
       ],
     );
   }

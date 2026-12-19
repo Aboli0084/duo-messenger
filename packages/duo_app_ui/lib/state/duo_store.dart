@@ -458,6 +458,8 @@ class DuoStore extends ChangeNotifier {
   String? activeRefreshToken;
   Timer? _liveSyncTimer;
   List<RealDiscoverUser> discoverUsers = [];
+  List<LivePairRecord> incomingRequests = [];
+  List<LivePairRecord> outgoingRequests = [];
   bool loadingDiscover = false;
   String lastBackupHash = '';
   DateTime? lastBackupAt;
@@ -583,21 +585,34 @@ class DuoStore extends ChangeNotifier {
 
   void _startLiveSync() {
     _liveSyncTimer?.cancel();
-    _liveSyncTimer = Timer.periodic(const Duration(milliseconds: 2500), (_) => _pollCloudSync());
+    _liveSyncTimer = Timer.periodic(const Duration(milliseconds: 1500), (_) => _pollCloudSync());
   }
 
   Future<void> _pollCloudSync() async {
     if (!isAuthenticated || activeIdToken == null || userUid.isEmpty) return;
     if (!hasActivePartner) {
-      final pair = await discoverService.fetchActiveLivePair(idToken: activeIdToken!, myUid: userUid);
-      if (pair != null && pair.status == 'active') {
+      final pairs = await discoverService.fetchMyLivePairs(idToken: activeIdToken!, myUid: userUid);
+      final active = pairs.where((p) => p.status == 'active').toList();
+      if (active.isNotEmpty) {
+        final pair = active.first;
         hasActivePartner = true;
         activePairId = pair.pairId;
         partnerUid = pair.partnerUidFor(userUid);
         partnerDisplayName = pair.partnerNameFor(userUid);
-        connectionNotice = isFa ? 'متصل شدید به $partnerDisplayName' : 'Connected to $partnerDisplayName';
+        incomingRequests = [];
+        outgoingRequests = [];
+        connectionNotice = isFa ? 'متصل شدید به $partnerDisplayName ✓' : 'Connected to $partnerDisplayName ✓';
         await _persist();
         await syncPublicDiscoverProfile();
+        notifyListeners();
+        return;
+      }
+
+      final newIncoming = pairs.where((p) => p.isIncomingFor(userUid)).toList();
+      final newOutgoing = pairs.where((p) => p.isOutgoingFor(userUid)).toList();
+      if (newIncoming.length != incomingRequests.length || newOutgoing.length != outgoingRequests.length) {
+        incomingRequests = newIncoming;
+        outgoingRequests = newOutgoing;
         notifyListeners();
       }
     } else if (activePairId.isNotEmpty) {
@@ -628,6 +643,77 @@ class DuoStore extends ChangeNotifier {
         notifyListeners();
       }
     }
+  }
+
+  /// Sends a REAL 2-way Discover connection request (`status: 'pending'`). Chat will NOT open until the other user accepts!
+  Future<({bool ok, String message})> sendDiscoverRequest(RealDiscoverUser candidate) async {
+    if (activeIdToken == null || userUid.isEmpty) {
+      return (ok: false, message: isFa ? 'ابتدا وارد حساب تاییدشده خود شوید.' : 'Please sign in first.');
+    }
+    var rec = await discoverService.sendConnectionRequest(
+      idToken: activeIdToken!,
+      myUid: userUid,
+      myName: userDisplayName.isEmpty ? 'DUO User' : userDisplayName,
+      partnerUid: candidate.uid,
+      partnerName: candidate.displayName,
+    );
+    if (rec == null && activeRefreshToken != null && activeRefreshToken!.isNotEmpty) {
+      final fresh = await authService.refreshIdToken(activeRefreshToken!);
+      if (fresh != null) {
+        activeIdToken = fresh;
+        rec = await discoverService.sendConnectionRequest(
+          idToken: activeIdToken!,
+          myUid: userUid,
+          myName: userDisplayName.isEmpty ? 'DUO User' : userDisplayName,
+          partnerUid: candidate.uid,
+          partnerName: candidate.displayName,
+        );
+      }
+    }
+    if (rec == null) {
+      return (ok: false, message: isFa ? 'ارسال درخواست ناموفق بود. دوباره تلاش کنید.' : 'Could not send request.');
+    }
+    directRequestedUids.add(candidate.uid);
+    outgoingRequests = [...outgoingRequests.where((p) => p.pairId != rec!.pairId), rec];
+    notifyListeners();
+    return (
+      ok: true,
+      message: isFa
+          ? 'درخواست اتصال برای ${candidate.displayName} ارسال شد. پس از تایید او چت باز می‌شود.'
+          : 'Request sent to ${candidate.displayName}. Chat opens once they accept.',
+    );
+  }
+
+  /// Accepts an incoming Discover request (`pending` -> `active`) and opens live chat for BOTH users.
+  Future<bool> acceptIncomingRequest(LivePairRecord req) async {
+    if (activeIdToken == null || userUid.isEmpty) return false;
+    var ok = await discoverService.acceptConnectionRequest(idToken: activeIdToken!, pairId: req.pairId);
+    if (!ok && activeRefreshToken != null && activeRefreshToken!.isNotEmpty) {
+      final fresh = await authService.refreshIdToken(activeRefreshToken!);
+      if (fresh != null) {
+        activeIdToken = fresh;
+        ok = await discoverService.acceptConnectionRequest(idToken: activeIdToken!, pairId: req.pairId);
+      }
+    }
+    if (!ok) return false;
+    activePairId = req.pairId;
+    partnerUid = req.partnerUidFor(userUid);
+    final pName = req.partnerNameFor(userUid);
+    incomingRequests = [];
+    outgoingRequests = [];
+    connectionNotice = isFa ? 'اتصال دوطرفه با $pName برقرار شد ✓' : 'Mutual connection active with $pName ✓';
+    pairWithPartner(pName);
+    return true;
+  }
+
+  /// Declines an incoming request or cancels an outgoing pending request.
+  Future<void> declineOrCancelRequest(LivePairRecord req) async {
+    if (activeIdToken != null) {
+      await discoverService.markLivePairUnpaired(idToken: activeIdToken!, pairId: req.pairId);
+    }
+    incomingRequests.removeWhere((p) => p.pairId == req.pairId);
+    outgoingRequests.removeWhere((p) => p.pairId == req.pairId);
+    notifyListeners();
   }
 
   @override
@@ -1213,7 +1299,12 @@ class DuoStore extends ChangeNotifier {
 
   void addCallRecord(CallHistoryEntry entry) {
     callHistory.insert(0, entry);
-    notifyListeners();
+    final mm = (entry.durationSeconds ~/ 60).toString().padLeft(2, '0');
+    final ss = (entry.durationSeconds % 60).toString().padLeft(2, '0');
+    final label = entry.isVideo
+        ? (isFa ? 'تماس تصویری • $mm:$ss' : 'Video Call • $mm:$ss')
+        : (isFa ? 'تماس صوتی • $mm:$ss' : 'Voice Call • $mm:$ss');
+    sendMessage(type: MessageType.text, text: label, isSilent: true);
   }
 
   // --- Couple Space CRUD ---

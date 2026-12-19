@@ -223,7 +223,29 @@ class _SettingsHubScreenState extends State<SettingsHubScreen> {
                 ),
               ),
               trailing: store.hasActivePartner
-                  ? const Icon(Icons.verified_rounded, color: DuoColors.emerald, size: 20)
+                  ? TextButton(
+                      onPressed: () async {
+                        final ok = await showDialog<bool>(
+                          context: context,
+                          builder: (ctx) => AlertDialog(
+                            title: Text(isFa ? 'قطع ارتباط با پارتنر' : 'Disconnect Partner'),
+                            content: Text(isFa
+                                ? 'با قطع ارتباط، دسترسی مشترک لغو شده و می‌توانید دوباره به آشنایی برگردید.'
+                                : 'Disconnecting revokes shared access and lets you return to Discover.'),
+                            actions: [
+                              TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(isFa ? 'انصراف' : 'Cancel')),
+                              FilledButton(
+                                style: FilledButton.styleFrom(backgroundColor: DuoColors.crimson),
+                                onPressed: () => Navigator.pop(ctx, true),
+                                child: Text(isFa ? 'قطع ارتباط' : 'Unpair'),
+                              ),
+                            ],
+                          ),
+                        );
+                        if (ok == true) store.unpairAndEraseShared();
+                      },
+                      child: Text(isFa ? 'قطع ارتباط' : 'Unpair', style: const TextStyle(color: DuoColors.crimson)),
+                    )
                   : IconButton(
                       tooltip: isFa ? 'کپی کد' : 'Copy code',
                       icon: const Icon(Icons.copy_rounded, size: 19),

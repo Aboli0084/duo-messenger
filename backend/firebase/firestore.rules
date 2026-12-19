@@ -211,7 +211,8 @@ rules_version = '2';
 //   - partnerB: string (required, immutable, 1..128 chars, != partnerA)
 //   - partnerAName: string (optional, immutable, 1..60 chars)
 //   - partnerBName: string (optional, immutable, 1..60 chars)
-//   - status: string (required, enum: active/unpaired)
+//   - status: string (required, enum: pending/active/unpaired)
+//   - requestedBy: string (optional, immutable, 1..128 chars)
 //   - createdAt: timestamp (optional, immutable)
 //   - updatedAt: timestamp (optional)
 //
@@ -704,7 +705,7 @@ service cloud.firestore {
     function isValidLivePair(data, pairId) {
       return hasOnlyAllowedFields([
           'pairId', 'partnerA', 'partnerB', 'partnerAName', 'partnerBName',
-          'status', 'createdAt', 'updatedAt'
+          'status', 'requestedBy', 'createdAt', 'updatedAt'
         ]) &&
         hasRequiredFields(['partnerA', 'partnerB', 'status']) &&
         (!('pairId' in data) || (isValidString(data.pairId, 1, 260) && data.pairId == pairId)) &&
@@ -713,7 +714,11 @@ service cloud.firestore {
         data.partnerA != data.partnerB &&
         isValidOptionalString(data, 'partnerAName', 1, 60) &&
         isValidOptionalString(data, 'partnerBName', 1, 60) &&
-        data.status in ['active', 'unpaired'] &&
+        data.status in ['pending', 'active', 'unpaired'] &&
+        isValidOptionalString(data, 'requestedBy', 1, 128) &&
+        (!('requestedBy' in data) ||
+          data.requestedBy == data.partnerA ||
+          data.requestedBy == data.partnerB) &&
         (!('createdAt' in data) || data.createdAt is timestamp) &&
         (!('updatedAt' in data) || data.updatedAt is timestamp);
     }
@@ -1163,18 +1168,30 @@ service cloud.firestore {
         (request.resource.data.partnerA == request.auth.uid ||
          request.resource.data.partnerB == request.auth.uid) &&
         request.resource.data.partnerA != request.resource.data.partnerB &&
-        request.resource.data.status == 'active' &&
-        isValidLivePair(request.resource.data, pairId);
+        isValidLivePair(request.resource.data, pairId) &&
+        (
+          request.resource.data.status == 'active' ||
+          (request.resource.data.status == 'pending' &&
+            'requestedBy' in request.resource.data &&
+            request.resource.data.requestedBy == request.auth.uid)
+        );
 
       allow update: if isEmailVerified() &&
         (resource.data.partnerA == request.auth.uid ||
          resource.data.partnerB == request.auth.uid) &&
         isValidLivePair(request.resource.data, pairId) &&
         areImmutableFieldsUnchanged([
-          'pairId', 'partnerA', 'partnerB', 'partnerAName', 'partnerBName', 'createdAt'
+          'pairId', 'partnerA', 'partnerB', 'partnerAName', 'partnerBName',
+          'createdAt', 'requestedBy'
         ]) &&
         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt']) &&
-        request.resource.data.status == 'unpaired';
+        (
+          request.resource.data.status == 'unpaired' ||
+          (resource.data.status == 'pending' &&
+            request.resource.data.status == 'active' &&
+            'requestedBy' in resource.data &&
+            resource.data.requestedBy != request.auth.uid)
+        );
 
       allow delete: if false;
 

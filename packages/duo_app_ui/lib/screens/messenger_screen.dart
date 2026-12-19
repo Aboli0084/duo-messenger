@@ -467,6 +467,7 @@ class _MessengerScreenState extends State<MessengerScreen> {
               if (v == 'disappear') _showDisappearingSheet();
               if (v == 'safety') _showSafetyFingerprintDialog();
               if (v == 'clear') store.clearChat();
+              if (v == 'unpair') _confirmUnpair(isFa);
               if (v == 'inspector' && widget.onToggleInspector != null) widget.onToggleInspector!();
             },
             itemBuilder: (_) => [
@@ -479,7 +480,11 @@ class _MessengerScreenState extends State<MessengerScreen> {
                 PopupMenuItem(value: 'inspector', child: Text(isFa ? 'پنل جزئیات' : 'Toggle Inspector')),
               PopupMenuItem(
                 value: 'clear',
-                child: Text(isFa ? 'پاکسازی گفتگو' : 'Clear Chat', style: const TextStyle(color: DuoColors.crimson)),
+                child: Text(isFa ? 'پاکسازی گفتگو' : 'Clear Chat'),
+              ),
+              PopupMenuItem(
+                value: 'unpair',
+                child: Text(isFa ? 'قطع ارتباط با پارتنر' : 'Unpair Partner', style: const TextStyle(color: DuoColors.crimson, fontWeight: FontWeight.w700)),
               ),
             ],
           ),
@@ -1232,6 +1237,27 @@ class _MessengerScreenState extends State<MessengerScreen> {
         ),
       ),
     );
+  }
+
+  Future<void> _confirmUnpair(bool isFa) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(isFa ? 'قطع ارتباط با پارتنر' : 'Disconnect Partner'),
+        content: Text(isFa
+            ? 'با قطع ارتباط، دسترسی مشترک لغو شده و می‌توانید دوباره به آشنایی برگردید.'
+            : 'Disconnecting revokes shared access and lets you return to Discover.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(isFa ? 'انصراف' : 'Cancel')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: DuoColors.crimson),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(isFa ? 'قطع ارتباط' : 'Unpair'),
+          ),
+        ],
+      ),
+    );
+    if (ok == true) widget.store.unpairAndEraseShared();
   }
 
   void _showSafetyFingerprintDialog() {

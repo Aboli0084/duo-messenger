@@ -38,6 +38,7 @@ class LivePairRecord {
   final String partnerAName;
   final String partnerBName;
   final String status;
+  final String requestedBy;
 
   const LivePairRecord({
     required this.pairId,
@@ -46,10 +47,13 @@ class LivePairRecord {
     required this.partnerAName,
     required this.partnerBName,
     required this.status,
+    this.requestedBy = '',
   });
 
   String partnerNameFor(String myUid) => myUid == partnerA ? partnerBName : partnerAName;
   String partnerUidFor(String myUid) => myUid == partnerA ? partnerB : partnerA;
+  bool isIncomingFor(String myUid) => status == 'pending' && requestedBy.isNotEmpty && requestedBy != myUid;
+  bool isOutgoingFor(String myUid) => status == 'pending' && requestedBy == myUid;
 }
 
 class LiveRemoteMessage {
@@ -266,20 +270,107 @@ class FirestoreDiscoverService {
     }
   }
 
-  /// Checks Firestore `live_pairs` to see if the other device connected to this user!
+  /// Sends a 2-way mutual connection request from Discover (`status: 'pending'`, `requestedBy: myUid`).
+  /// Does NOT open chat until the other user explicitly accepts!
+  Future<LivePairRecord?> sendConnectionRequest({
+    required String idToken,
+    required String myUid,
+    required String myName,
+    required String partnerUid,
+    required String partnerName,
+  }) async {
+    if (projectId.isEmpty || idToken.isEmpty || myUid.isEmpty || partnerUid.isEmpty || myUid == partnerUid) return null;
+    final sorted = [myUid, partnerUid]..sort();
+    final pairId = '${sorted[0]}_${sorted[1]}';
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 12);
+    try {
+      final uri = Uri.parse('$_base/live_pairs/$pairId');
+      final req = await client.patchUrl(uri);
+      req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $idToken');
+      req.headers.contentType = ContentType.json;
+      req.write(jsonEncode({
+        'fields': {
+          'pairId': {'stringValue': pairId},
+          'partnerA': {'stringValue': myUid},
+          'partnerB': {'stringValue': partnerUid},
+          'partnerAName': {'stringValue': myName.isEmpty ? 'DUO User' : myName},
+          'partnerBName': {'stringValue': partnerName.isEmpty ? 'DUO Partner' : partnerName},
+          'status': {'stringValue': 'pending'},
+          'requestedBy': {'stringValue': myUid},
+        },
+      }));
+      final res = await req.close();
+      await res.drain<void>();
+      if (res.statusCode < 200 || res.statusCode >= 300) return null;
+      return LivePairRecord(
+        pairId: pairId,
+        partnerA: myUid,
+        partnerB: partnerUid,
+        partnerAName: myName,
+        partnerBName: partnerName,
+        status: 'pending',
+        requestedBy: myUid,
+      );
+    } catch (_) {
+      return null;
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  /// Recipient accepts a pending Discover request (`pending` -> `active`), unlocking 1-to-1 chat for BOTH devices.
+  Future<bool> acceptConnectionRequest({required String idToken, required String pairId}) async {
+    if (projectId.isEmpty || idToken.isEmpty || pairId.isEmpty) return false;
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 10);
+    try {
+      final uri = Uri.parse('$_base/live_pairs/$pairId?updateMask.fieldPaths=status');
+      final req = await client.patchUrl(uri);
+      req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $idToken');
+      req.headers.contentType = ContentType.json;
+      req.write(jsonEncode({
+        'fields': {
+          'status': {'stringValue': 'active'},
+        },
+      }));
+      final res = await req.close();
+      await res.drain<void>();
+      return res.statusCode >= 200 && res.statusCode < 300;
+    } catch (_) {
+      return false;
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  /// Fetches all live_pairs (active + pending) belonging to `myUid` using single-field indexes (no composite index required).
+  Future<List<LivePairRecord>> fetchMyLivePairs({
+    required String idToken,
+    required String myUid,
+  }) async {
+    if (projectId.isEmpty || idToken.isEmpty || myUid.isEmpty) return [];
+    final byId = <String, LivePairRecord>{};
+    for (final field in ['partnerA', 'partnerB']) {
+      final list = await _queryPairsByField(idToken: idToken, field: field, uid: myUid);
+      for (final p in list) {
+        if (p.pairId.isNotEmpty) byId[p.pairId] = p;
+      }
+    }
+    return byId.values.toList();
+  }
+
+  /// Checks Firestore `live_pairs` to see if an active relationship exists for this user.
   Future<LivePairRecord?> fetchActiveLivePair({
     required String idToken,
     required String myUid,
   }) async {
-    if (projectId.isEmpty || idToken.isEmpty || myUid.isEmpty) return null;
-    for (final field in ['partnerA', 'partnerB']) {
-      final found = await _queryPairByField(idToken: idToken, field: field, uid: myUid);
-      if (found != null) return found;
+    final all = await fetchMyLivePairs(idToken: idToken, myUid: myUid);
+    for (final p in all) {
+      if (p.status == 'active') return p;
     }
     return null;
   }
 
-  Future<LivePairRecord?> _queryPairByField({
+  Future<List<LivePairRecord>> _queryPairsByField({
     required String idToken,
     required String field,
     required String uid,
@@ -296,48 +387,38 @@ class FirestoreDiscoverService {
             {'collectionId': 'live_pairs'},
           ],
           'where': {
-            'compositeFilter': {
-              'op': 'AND',
-              'filters': [
-                {
-                  'fieldFilter': {
-                    'field': {'fieldPath': field},
-                    'op': 'EQUAL',
-                    'value': {'stringValue': uid},
-                  },
-                },
-                {
-                  'fieldFilter': {
-                    'field': {'fieldPath': 'status'},
-                    'op': 'EQUAL',
-                    'value': {'stringValue': 'active'},
-                  },
-                },
-              ],
+            'fieldFilter': {
+              'field': {'fieldPath': field},
+              'op': 'EQUAL',
+              'value': {'stringValue': uid},
             },
           },
-          'limit': 1,
+          'limit': 25,
         },
       }));
       final res = await req.close();
-      if (res.statusCode < 200 || res.statusCode >= 300) return null;
+      if (res.statusCode < 200 || res.statusCode >= 300) return [];
       final rows = jsonDecode(await res.transform(utf8.decoder).join()) as List<dynamic>;
+      final out = <LivePairRecord>[];
       for (final item in rows) {
         final doc = (item as Map<String, dynamic>)['document'] as Map<String, dynamic>?;
         if (doc == null) continue;
         final f = doc['fields'] as Map<String, dynamic>? ?? {};
-        return LivePairRecord(
+        final st = _str(f, 'status', fallback: 'active');
+        if (st != 'active' && st != 'pending') continue;
+        out.add(LivePairRecord(
           pairId: _str(f, 'pairId'),
           partnerA: _str(f, 'partnerA'),
           partnerB: _str(f, 'partnerB'),
           partnerAName: _str(f, 'partnerAName', fallback: 'Partner'),
           partnerBName: _str(f, 'partnerBName', fallback: 'Partner'),
-          status: _str(f, 'status', fallback: 'active'),
-        );
+          status: st,
+          requestedBy: _str(f, 'requestedBy'),
+        ));
       }
-      return null;
+      return out;
     } catch (_) {
-      return null;
+      return [];
     } finally {
       client.close(force: true);
     }
