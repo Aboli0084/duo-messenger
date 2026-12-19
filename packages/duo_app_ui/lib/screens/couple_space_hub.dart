@@ -84,57 +84,114 @@ class CoupleSpaceHubScreen extends StatelessWidget {
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(isFa ? 'فضای دونفره (Couple Space)' : 'Couple Space'),
+        title: Text(isFa ? 'فضای دونفره' : 'Couple Space', style: const TextStyle(fontWeight: FontWeight.w800)),
       ),
-      body: GridView.builder(
-        padding: const EdgeInsets.all(18),
-        gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-          maxCrossAxisExtent: 260,
-          mainAxisSpacing: 14,
-          crossAxisSpacing: 14,
-          childAspectRatio: 1.12,
-        ),
-        itemCount: items.length,
-        itemBuilder: (context, i) {
-          final (icon, accent, title, subtitle, onTap) = items[i];
-          return Card(
-            child: InkWell(
-              borderRadius: BorderRadius.circular(20),
-              onTap: onTap,
-              child: Padding(
-                padding: const EdgeInsets.all(18),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Container(
-                      width: 44,
-                      height: 44,
-                      decoration: BoxDecoration(
-                        color: accent.withValues(alpha: 0.16),
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                      child: Icon(icon, color: accent, size: 24),
+      body: CustomScrollView(
+        slivers: [
+          // Featured Bento Hero Card (Matches Nano Banana Approved Mockup)
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(18, 6, 18, 16),
+              child: Container(
+                padding: const EdgeInsets.all(22),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(26),
+                  gradient: const LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [Color(0xFF281822), Color(0xFF14141D)],
+                  ),
+                  border: Border.all(color: DuoColors.darkAccent.withValues(alpha: 0.32)),
+                  boxShadow: [
+                    BoxShadow(
+                      color: DuoColors.darkAccent.withValues(alpha: 0.14),
+                      blurRadius: 28,
+                      offset: const Offset(0, 10),
                     ),
-                    const Spacer(),
-                    Text(title, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
-                    const SizedBox(height: 4),
-                    Text(
-                      subtitle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: Theme.of(context).brightness == Brightness.dark
-                            ? DuoColors.darkInkMuted
-                            : DuoColors.lightInkMuted,
+                  ],
+                ),
+                child: Row(
+                  children: [
+                    const DuoLogo(size: 54),
+                    const SizedBox(width: 16),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            store.partnerDisplayName.isEmpty
+                                ? (isFa ? 'فضای خصوصی دو نفره' : 'Together on DUO')
+                                : '${store.userDisplayName.isEmpty ? 'You' : store.userDisplayName} & ${store.partnerDisplayName}',
+                            style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w800),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            '${store.memories.length} ${isFa ? 'خاطره' : 'memories'} • ${store.letters.length} ${isFa ? 'نامه' : 'letters'} • ${store.sharedList.length} ${isFa ? 'لیست' : 'items'}',
+                            style: const TextStyle(color: Colors.white70, fontSize: 12.5),
+                          ),
+                        ],
                       ),
                     ),
                   ],
                 ),
               ),
             ),
-          );
-        },
+          ),
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(18, 0, 18, 24),
+            sliver: SliverGrid(
+              delegate: SliverChildBuilderDelegate(
+                (context, i) {
+                  final (icon, accent, title, subtitle, onTap) = items[i];
+                  return Card(
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(22),
+                      onTap: onTap,
+                      child: Padding(
+                        padding: const EdgeInsets.all(18),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Container(
+                              width: 46,
+                              height: 46,
+                              decoration: BoxDecoration(
+                                color: accent.withValues(alpha: 0.16),
+                                borderRadius: BorderRadius.circular(15),
+                              ),
+                              child: Icon(icon, color: accent, size: 24),
+                            ),
+                            const Spacer(),
+                            Text(title, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
+                            const SizedBox(height: 4),
+                            Text(
+                              subtitle,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: Theme.of(context).brightness == Brightness.dark
+                                    ? DuoColors.darkInkMuted
+                                    : DuoColors.lightInkMuted,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  );
+                },
+                childCount: items.length,
+              ),
+              gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                maxCrossAxisExtent: 260,
+                mainAxisSpacing: 14,
+                crossAxisSpacing: 14,
+                childAspectRatio: 1.1,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

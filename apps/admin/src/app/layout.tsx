@@ -4,7 +4,7 @@ import './globals.css';
 export const metadata: Metadata = {
   title: 'DUO Operations Console',
   description: 'Zero-knowledge administrative dashboard for DUO Private Couple Messenger',
-  icons: { icon: '/logo.svg' },
+  icons: { icon: '/logo.png' },
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

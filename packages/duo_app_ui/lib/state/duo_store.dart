@@ -17,6 +17,7 @@ class ChatMessageItem {
   final String? replyPreview;
   final int? durationSec;
   final String? fileName;
+  final String? mediaLocalPath;
   final int? fileBytes;
   final bool isSilent;
   final bool isEdited;
@@ -36,6 +37,7 @@ class ChatMessageItem {
     this.replyPreview,
     this.durationSec,
     this.fileName,
+    this.mediaLocalPath,
     this.fileBytes,
     this.isSilent = false,
     this.isEdited = false,
@@ -63,6 +65,7 @@ class ChatMessageItem {
         replyPreview: replyPreview,
         durationSec: durationSec,
         fileName: fileName,
+        mediaLocalPath: mediaLocalPath,
         fileBytes: fileBytes,
         isSilent: isSilent,
         isEdited: isEdited ?? this.isEdited,
@@ -83,6 +86,7 @@ class ChatMessageItem {
         'replyPreview': replyPreview,
         'durationSec': durationSec,
         'fileName': fileName,
+        'mediaLocalPath': mediaLocalPath,
         'fileBytes': fileBytes,
         'isSilent': isSilent,
         'isEdited': isEdited,
@@ -103,6 +107,7 @@ class ChatMessageItem {
         replyPreview: j['replyPreview'] as String?,
         durationSec: j['durationSec'] as int?,
         fileName: j['fileName'] as String?,
+        mediaLocalPath: j['mediaLocalPath'] as String?,
         fileBytes: j['fileBytes'] as int?,
         isSilent: j['isSilent'] as bool? ?? false,
         isEdited: j['isEdited'] as bool? ?? false,
@@ -669,6 +674,7 @@ class DuoStore extends ChangeNotifier {
     String? replyPreview,
     int? durationSec,
     String? fileName,
+    String? mediaLocalPath,
     int? fileBytes,
     bool isSilent = false,
     DateTime? scheduledFor,
@@ -688,6 +694,7 @@ class DuoStore extends ChangeNotifier {
       replyPreview: replyPreview,
       durationSec: durationSec,
       fileName: fileName,
+      mediaLocalPath: mediaLocalPath,
       fileBytes: fileBytes,
       isSilent: isSilent,
       scheduledFor: scheduledFor,

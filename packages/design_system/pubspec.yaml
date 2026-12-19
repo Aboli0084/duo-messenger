@@ -13,6 +13,8 @@ dependencies:
     path: ../shared_models
 
 flutter:
+  assets:
+    - assets/branding/duo_logo.png
   fonts:
     - family: Vazirmatn
       fonts:

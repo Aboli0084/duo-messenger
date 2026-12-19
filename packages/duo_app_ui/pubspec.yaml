@@ -1,6 +1,6 @@
 name: duo_app_ui
-description: Complete shared flagship UI, persistent state, Messenger, Calls, Discover, Couple Space & Settings for DUO Mobile and Desktop.
-version: 2.0.0
+description: Complete shared flagship UI, persistent state, real hardware media (Mic/Camera/WebRTC/FilePicker), Messenger, Calls, Discover, Couple Space & Settings for DUO.
+version: 3.0.0
 publish_to: none
 
 environment:
@@ -9,6 +9,12 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  audioplayers: ^6.1.0
+  file_picker: ^8.1.7
+  flutter_webrtc: ^0.12.5
+  image_picker: ^1.1.2
+  permission_handler: ^11.3.1
+  record: ^5.2.0
   shared_models:
     path: ../shared_models
   crypto_core:

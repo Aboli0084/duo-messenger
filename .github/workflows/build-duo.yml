@@ -56,7 +56,27 @@ jobs:
         run: |
           flutter create . --platforms=android --project-name duo_mobile --org app.duo.messenger
           rm -f test/widget_test.dart
-          python3 -c "p='android/app/src/main/AndroidManifest.xml'; s=open(p).read(); perm='    <uses-permission android:name=\"android.permission.INTERNET\"/>\n    <uses-permission android:name=\"android.permission.ACCESS_NETWORK_STATE\"/>\n'; s=s.replace('<application', perm+'    <application', 1) if 'android.permission.INTERNET' not in s else s; open(p,'w').write(s)"
+          python3 -c "
+p='android/app/src/main/AndroidManifest.xml'
+s=open(p).read()
+perms='''    <uses-permission android:name=\"android.permission.INTERNET\"/>
+    <uses-permission android:name=\"android.permission.ACCESS_NETWORK_STATE\"/>
+    <uses-permission android:name=\"android.permission.RECORD_AUDIO\"/>
+    <uses-permission android:name=\"android.permission.CAMERA\"/>
+    <uses-permission android:name=\"android.permission.MODIFY_AUDIO_SETTINGS\"/>
+    <uses-permission android:name=\"android.permission.ACCESS_FINE_LOCATION\"/>
+    <uses-permission android:name=\"android.permission.ACCESS_COARSE_LOCATION\"/>
+    <uses-permission android:name=\"android.permission.READ_MEDIA_IMAGES\"/>
+    <uses-permission android:name=\"android.permission.READ_MEDIA_VIDEO\"/>
+    <uses-permission android:name=\"android.permission.READ_MEDIA_AUDIO\"/>
+'''
+if 'android.permission.RECORD_AUDIO' not in s:
+    s=s.replace('<application', perms+'    <application', 1)
+open(p,'w').write(s)
+g='android/app/build.gradle.kts'
+gs=open(g).read().replace('minSdk = flutter.minSdkVersion', 'minSdk = 23')
+open(g,'w').write(gs)
+"
           for d in mdpi hdpi xhdpi xxhdpi xxxhdpi; do cp "../../assets/branding/mipmap-${d}.png" "android/app/src/main/res/mipmap-${d}/ic_launcher.png"; done
           flutter pub get
           flutter analyze --no-fatal-infos --no-fatal-warnings

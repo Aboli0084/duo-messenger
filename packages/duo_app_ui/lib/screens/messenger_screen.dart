@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:localization/localization.dart';
 import 'package:shared_models/shared_models.dart';
+import '../services/media_hardware_service.dart';
 import '../state/duo_store.dart';
 import 'call_screen.dart';
 
@@ -25,6 +26,7 @@ class MessengerScreen extends StatefulWidget {
 class _MessengerScreenState extends State<MessengerScreen> {
   final TextEditingController _composer = TextEditingController();
   final ScrollController _scroll = ScrollController();
+  final MediaHardwareService _hardware = MediaHardwareService();
 
   ChatMessageItem? _replyingTo;
   ChatMessageItem? _editingMsg;
@@ -51,6 +53,7 @@ class _MessengerScreenState extends State<MessengerScreen> {
   @override
   void dispose() {
     _voiceTimer?.cancel();
+    _hardware.dispose();
     _composer.dispose();
     _scroll.dispose();
     super.dispose();
@@ -94,7 +97,20 @@ class _MessengerScreenState extends State<MessengerScreen> {
     _scrollToBottom();
   }
 
-  void _startVoiceRecord() {
+  Future<void> _startVoiceRecord() async {
+    final isFa = widget.store.isFa;
+    final err = await _hardware.startVoiceRecording();
+    if (!mounted) return;
+    if (err != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(err == 'PERMISSION_DENIED'
+              ? (isFa ? 'دسترسی میکروفون رد شد. لطفاً مجوز میکروفون را تایید کنید.' : 'Microphone permission denied.')
+              : (isFa ? 'خطای میکروفون: $err' : 'Microphone error: $err')),
+        ),
+      );
+      return;
+    }
     _voiceTimer?.cancel();
     setState(() {
       _isRecordingVoice = true;
@@ -108,147 +124,50 @@ class _MessengerScreenState extends State<MessengerScreen> {
     });
   }
 
-  void _finishVoiceRecord() {
+  Future<void> _finishVoiceRecord() async {
     _voiceTimer?.cancel();
     final sec = _voiceSeconds.clamp(1, 300);
+    final savedPath = await _hardware.stopVoiceRecording();
+    if (!mounted) return;
     setState(() {
       _isRecordingVoice = false;
       _voiceSeconds = 0;
     });
+    if (savedPath == null) return;
     widget.store.sendMessage(
       type: MessageType.voice,
-      text: widget.store.isFa ? 'پیام صوتی رمزنگاری‌شده' : 'Encrypted Voice Message',
+      text: widget.store.isFa ? 'پیام صوتی ضبط‌شده' : 'Recorded Voice Message',
       durationSec: sec,
+      mediaLocalPath: savedPath,
       isSilent: _silentMode,
     );
     _scrollToBottom();
   }
 
-  void _openRoundVideoRecorder() {
+  Future<void> _openRoundVideoRecorder() async {
     final isFa = widget.store.isFa;
-    int sec = 1;
-    bool paused = false;
-    bool frontCam = true;
-    Timer? timer;
+    final resultPath = await _hardware.captureRoundVideo(frontCamera: true);
+    if (!mounted) return;
+    if (resultPath == 'PERMISSION_DENIED') {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(isFa
+              ? 'دسترسی دوربین و میکروفون برای ویدیوی دایره‌ای لازم است.'
+              : 'Camera & microphone permissions are required for Round Video.'),
+        ),
+      );
+      return;
+    }
+    if (resultPath == null || resultPath.isEmpty) return;
 
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setModalState) {
-          timer ??= Timer.periodic(const Duration(seconds: 1), (_) {
-            if (!paused && sec < 60) {
-              setModalState(() => sec++);
-            }
-          });
-          return Container(
-            margin: const EdgeInsets.all(16),
-            padding: const EdgeInsets.all(24),
-            decoration: BoxDecoration(
-              color: Theme.of(context).colorScheme.surface,
-              borderRadius: BorderRadius.circular(28),
-              border: Border.all(color: Theme.of(context).dividerColor),
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  isFa ? 'ضبط ویدیوی دایره‌ای (حداکثر ۶۰ ثانیه)' : 'Round Video Message (Max 60s)',
-                  style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
-                ),
-                const SizedBox(height: 18),
-                Stack(
-                  alignment: Alignment.center,
-                  children: [
-                    SizedBox(
-                      width: 210,
-                      height: 210,
-                      child: CircularProgressIndicator(
-                        value: sec / 60,
-                        strokeWidth: 4.5,
-                        color: DuoColors.darkAccent,
-                        backgroundColor: Theme.of(context).dividerColor,
-                      ),
-                    ),
-                    Container(
-                      width: 194,
-                      height: 194,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        gradient: LinearGradient(
-                          colors: frontCam
-                              ? const [Color(0xFF283148), Color(0xFF151924)]
-                              : const [Color(0xFF3A2420), Color(0xFF171316)],
-                        ),
-                      ),
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(
-                            paused ? Icons.pause_circle_outline_rounded : Icons.videocam_rounded,
-                            size: 46,
-                            color: Colors.white,
-                          ),
-                          const SizedBox(height: 8),
-                          Text(
-                            '0:${sec.toString().padLeft(2, '0')} / 1:00',
-                            style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700),
-                          ),
-                          Text(
-                            frontCam ? (isFa ? 'دوربین جلو' : 'Front Camera') : (isFa ? 'دوربین عقب' : 'Rear Camera'),
-                            style: const TextStyle(color: Colors.white60, fontSize: 11),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 20),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                  children: [
-                    IconButton(
-                      tooltip: isFa ? 'انصراف' : 'Cancel',
-                      icon: const Icon(Icons.delete_outline_rounded, color: DuoColors.crimson),
-                      onPressed: () {
-                        timer?.cancel();
-                        Navigator.pop(ctx);
-                      },
-                    ),
-                    IconButton(
-                      tooltip: isFa ? 'تغییر دوربین' : 'Flip Camera',
-                      icon: const Icon(Icons.cameraswitch_rounded),
-                      onPressed: () => setModalState(() => frontCam = !frontCam),
-                    ),
-                    IconButton(
-                      tooltip: paused ? 'Resume' : 'Pause',
-                      icon: Icon(paused ? Icons.play_arrow_rounded : Icons.pause_rounded),
-                      onPressed: () => setModalState(() => paused = !paused),
-                    ),
-                    FilledButton.icon(
-                      onPressed: () {
-                        timer?.cancel();
-                        Navigator.pop(ctx);
-                        widget.store.sendMessage(
-                          type: MessageType.roundVideo,
-                          text: isFa ? 'ویدیوی دایره‌ای رمزنگاری‌شده' : 'Encrypted Round Video',
-                          durationSec: sec,
-                          isSilent: _silentMode,
-                        );
-                        _scrollToBottom();
-                      },
-                      icon: const Icon(Icons.send_rounded, size: 18),
-                      label: Text(isFa ? 'ارسال' : 'Send'),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          );
-        },
-      ),
-    ).whenComplete(() => timer?.cancel());
+    widget.store.sendMessage(
+      type: MessageType.roundVideo,
+      text: isFa ? 'ویدیوی دایره‌ای ضبط‌شده' : 'Recorded Round Video',
+      durationSec: 15,
+      mediaLocalPath: resultPath,
+      isSilent: _silentMode,
+    );
+    _scrollToBottom();
   }
 
   void _showMessageActions(ChatMessageItem msg) {
@@ -667,8 +586,16 @@ class _MessengerScreenState extends State<MessengerScreen> {
           IconButton(
             visualDensity: VisualDensity.compact,
             icon: Icon(playing ? Icons.pause_circle_filled_rounded : Icons.play_circle_filled_rounded,
-                size: 34, color: DuoColors.darkAccent),
-            onPressed: () => setState(() => _playingVoiceId = playing ? null : msg.id),
+                size: 34, color: isMe ? Colors.white : DuoColors.darkAccent),
+            onPressed: () async {
+              if (playing) {
+                await _hardware.stopAudio();
+                if (mounted) setState(() => _playingVoiceId = null);
+              } else if (msg.mediaLocalPath != null && msg.mediaLocalPath!.isNotEmpty) {
+                await _hardware.playAudioFile(msg.mediaLocalPath!, speed: _playbackSpeed);
+                if (mounted) setState(() => _playingVoiceId = msg.id);
+              }
+            },
           ),
           const SizedBox(width: 6),
           // Crisp static-bar waveform visual
@@ -693,9 +620,13 @@ class _MessengerScreenState extends State<MessengerScreen> {
           ),
           const SizedBox(width: 6),
           InkWell(
-            onTap: () => setState(() {
-              _playbackSpeed = _playbackSpeed == 1.0 ? 1.5 : (_playbackSpeed == 1.5 ? 2.0 : 1.0);
-            }),
+            onTap: () async {
+              final next = _playbackSpeed == 1.0 ? 1.5 : (_playbackSpeed == 1.5 ? 2.0 : 1.0);
+              setState(() => _playbackSpeed = next);
+              if (_playingVoiceId != null) {
+                await _hardware.setPlaybackSpeed(next);
+              }
+            },
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
               decoration: BoxDecoration(
@@ -877,12 +808,15 @@ class _MessengerScreenState extends State<MessengerScreen> {
           children: [
             IconButton(
               icon: const Icon(Icons.delete_outline_rounded, color: DuoColors.crimson),
-              onPressed: () {
+              onPressed: () async {
                 _voiceTimer?.cancel();
-                setState(() {
-                  _isRecordingVoice = false;
-                  _voiceSeconds = 0;
-                });
+                await _hardware.cancelVoiceRecording();
+                if (mounted) {
+                  setState(() {
+                    _isRecordingVoice = false;
+                    _voiceSeconds = 0;
+                  });
+                }
               },
             ),
             const SizedBox(width: 6),
@@ -895,7 +829,14 @@ class _MessengerScreenState extends State<MessengerScreen> {
             const Spacer(),
             IconButton(
               icon: Icon(_voicePaused ? Icons.play_arrow_rounded : Icons.pause_rounded),
-              onPressed: () => setState(() => _voicePaused = !_voicePaused),
+              onPressed: () async {
+                if (_voicePaused) {
+                  await _hardware.resumeVoiceRecording();
+                } else {
+                  await _hardware.pauseVoiceRecording();
+                }
+                if (mounted) setState(() => _voicePaused = !_voicePaused);
+              },
             ),
             FilledButton.icon(
               onPressed: _finishVoiceRecord,
@@ -994,14 +935,27 @@ class _MessengerScreenState extends State<MessengerScreen> {
             children: [
               ListTile(
                 leading: const Icon(Icons.insert_drive_file_outlined, color: DuoColors.indigo),
-                title: Text(isFa ? 'ارسال فایل رمزنگاری‌شده (تا ۱۰۰ مگابایت)' : 'Encrypted File (up to 100 MB)'),
-                onTap: () {
+                title: Text(isFa ? 'انتخاب فایل واقعی (تا ۱۰۰ مگابایت)' : 'Pick Real File (up to 100 MB)'),
+                onTap: () async {
                   Navigator.pop(ctx);
+                  final picked = await _hardware.pickRealFile();
+                  if (!mounted || picked == null) return;
+                  if (picked.error == 'FILE_TOO_LARGE') {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text(isFa
+                            ? 'حجم فایل بیشتر از ۱۰۰ مگابایت است.'
+                            : 'File exceeds the 100 MB limit.'),
+                      ),
+                    );
+                    return;
+                  }
                   widget.store.sendMessage(
                     type: MessageType.file,
-                    text: 'DUO_Shared_Document.pdf',
-                    fileName: 'DUO_Shared_Document.pdf',
-                    fileBytes: 4820000,
+                    text: picked.name,
+                    fileName: picked.name,
+                    mediaLocalPath: picked.path,
+                    fileBytes: picked.sizeBytes,
                   );
                   _scrollToBottom();
                 },
@@ -1009,8 +963,16 @@ class _MessengerScreenState extends State<MessengerScreen> {
               ListTile(
                 leading: const Icon(Icons.location_on_outlined, color: DuoColors.emerald),
                 title: Text(isFa ? 'موقعیت زنده ۱۵ دقیقه' : 'Live Location — 15 Minutes'),
-                onTap: () {
+                onTap: () async {
                   Navigator.pop(ctx);
+                  final ok = await _hardware.ensureLocationPermission();
+                  if (!mounted) return;
+                  if (!ok) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text(isFa ? 'دسترسی موقعیت مکانی رد شد.' : 'Location permission denied.')),
+                    );
+                    return;
+                  }
                   widget.store.startLiveLocation(const Duration(minutes: 15), isFa ? '۱۵ دقیقه' : '15 min');
                   _scrollToBottom();
                 },
@@ -1018,8 +980,16 @@ class _MessengerScreenState extends State<MessengerScreen> {
               ListTile(
                 leading: const Icon(Icons.share_location_rounded, color: DuoColors.emerald),
                 title: Text(isFa ? 'موقعیت زنده ۱ ساعت / ۸ ساعت' : 'Live Location — 1 Hour / 8 Hours'),
-                onTap: () {
+                onTap: () async {
                   Navigator.pop(ctx);
+                  final ok = await _hardware.ensureLocationPermission();
+                  if (!mounted) return;
+                  if (!ok) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text(isFa ? 'دسترسی موقعیت مکانی رد شد.' : 'Location permission denied.')),
+                    );
+                    return;
+                  }
                   widget.store.startLiveLocation(const Duration(hours: 1), isFa ? '۱ ساعت' : '1 hour');
                   _scrollToBottom();
                 },

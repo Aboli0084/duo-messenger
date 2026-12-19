@@ -1,0 +1,199 @@
+import 'dart:io';
+import 'package:audioplayers/audioplayers.dart';
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter_webrtc/flutter_webrtc.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:permission_handler/permission_handler.dart';
+import 'package:record/record.dart';
+
+class PickedFileResult {
+  final String name;
+  final String path;
+  final int sizeBytes;
+  final String? error;
+
+  const PickedFileResult({
+    required this.name,
+    required this.path,
+    required this.sizeBytes,
+    this.error,
+  });
+}
+
+/// Real cross-platform hardware & permission controller (Android + Windows):
+/// - Real runtime OS permission requests (Mic, Camera, Location, Media)
+/// - Real microphone recording (.m4a) & real audio playback with speed control
+/// - Real file picker (enforcing <= 100 MB limit, zero fake files)
+/// - Real WebRTC local camera + microphone stream for Calls & Round Video preview
+class MediaHardwareService {
+  static const int maxFileBytes = 104857600; // 100 MB
+  final AudioRecorder _recorder = AudioRecorder();
+  final AudioPlayer _player = AudioPlayer();
+  final ImagePicker _imagePicker = ImagePicker();
+
+  String? _currentRecordingPath;
+  bool get isPlaying => _player.state == PlayerState.playing;
+
+  Directory _mediaDir() {
+    final base = Platform.environment['LOCALAPPDATA'] ??
+        Platform.environment['HOME'] ??
+        Directory.systemTemp.path;
+    final dir = Directory('$base${Platform.pathSeparator}DUO_Private_Data${Platform.pathSeparator}media');
+    if (!dir.existsSync()) dir.createSync(recursive: true);
+    return dir;
+  }
+
+  /// Requests real OS microphone permission on Android/iOS.
+  Future<bool> ensureMicrophonePermission() async {
+    if (Platform.isAndroid || Platform.isIOS) {
+      final status = await Permission.microphone.request();
+      return status.isGranted;
+    }
+    return await _recorder.hasPermission();
+  }
+
+  /// Requests real OS camera + microphone permissions on Android/iOS.
+  Future<bool> ensureCameraAndMicPermissions() async {
+    if (Platform.isAndroid || Platform.isIOS) {
+      final statuses = await [Permission.camera, Permission.microphone].request();
+      return (statuses[Permission.camera]?.isGranted ?? false) &&
+          (statuses[Permission.microphone]?.isGranted ?? false);
+    }
+    return true;
+  }
+
+  /// Requests real OS location permission on Android/iOS.
+  Future<bool> ensureLocationPermission() async {
+    if (Platform.isAndroid || Platform.isIOS) {
+      final status = await Permission.locationWhenInUse.request();
+      return status.isGranted;
+    }
+    return true;
+  }
+
+  /// Starts REAL microphone audio capture to a local .m4a file.
+  Future<String?> startVoiceRecording() async {
+    final granted = await ensureMicrophonePermission();
+    if (!granted) return 'PERMISSION_DENIED';
+    final path = '${_mediaDir().path}${Platform.pathSeparator}voice_${DateTime.now().millisecondsSinceEpoch}.m4a';
+    _currentRecordingPath = path;
+    try {
+      await _recorder.start(
+        const RecordConfig(encoder: AudioEncoder.aacLc, bitRate: 96000, sampleRate: 44100),
+        path: path,
+      );
+      return null;
+    } catch (e) {
+      return e.toString();
+    }
+  }
+
+  Future<void> pauseVoiceRecording() async {
+    if (await _recorder.isRecording()) {
+      await _recorder.pause();
+    }
+  }
+
+  Future<void> resumeVoiceRecording() async {
+    if (await _recorder.isPaused()) {
+      await _recorder.resume();
+    }
+  }
+
+  Future<void> cancelVoiceRecording() async {
+    try {
+      await _recorder.stop();
+      if (_currentRecordingPath != null) {
+        final f = File(_currentRecordingPath!);
+        if (await f.exists()) await f.delete();
+      }
+    } catch (_) {}
+    _currentRecordingPath = null;
+  }
+
+  Future<String?> stopVoiceRecording() async {
+    try {
+      final outPath = await _recorder.stop();
+      return outPath ?? _currentRecordingPath;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Plays back a REAL recorded audio file from disk with speed control (1.0x / 1.5x / 2.0x).
+  Future<void> playAudioFile(String filePath, {double speed = 1.0}) async {
+    await _player.stop();
+    await _player.setPlaybackRate(speed);
+    await _player.play(DeviceFileSource(filePath));
+  }
+
+  Future<void> setPlaybackSpeed(double speed) async {
+    await _player.setPlaybackRate(speed);
+  }
+
+  Future<void> stopAudio() async {
+    await _player.stop();
+  }
+
+  /// Opens the REAL OS File Manager and validates the 100 MB size cap.
+  Future<PickedFileResult?> pickRealFile() async {
+    final result = await FilePicker.platform.pickFiles(withData: false);
+    if (result == null || result.files.isEmpty) return null;
+    final f = result.files.first;
+    final path = f.path;
+    if (path == null) return null;
+    if (f.size > maxFileBytes) {
+      return PickedFileResult(name: f.name, path: path, sizeBytes: f.size, error: 'FILE_TOO_LARGE');
+    }
+    return PickedFileResult(name: f.name, path: path, sizeBytes: f.size);
+  }
+
+  /// Opens the REAL device camera to record a Round Video (<= 60s) on Android/iOS,
+  /// or picks a real video file on desktop.
+  Future<String?> captureRoundVideo({bool frontCamera = true}) async {
+    final ok = await ensureCameraAndMicPermissions();
+    if (!ok) return 'PERMISSION_DENIED';
+    try {
+      if (Platform.isAndroid || Platform.isIOS) {
+        final xfile = await _imagePicker.pickVideo(
+          source: ImageSource.camera,
+          preferredCameraDevice: frontCamera ? CameraDevice.front : CameraDevice.rear,
+          maxDuration: const Duration(seconds: 60),
+        );
+        return xfile?.path;
+      } else {
+        final res = await FilePicker.platform.pickFiles(type: FileType.video);
+        return res?.files.first.path;
+      }
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Opens a REAL WebRTC local Camera + Microphone MediaStream (Android & Windows).
+  Future<MediaStream?> openLocalCallStream({required bool video, bool frontCamera = true}) async {
+    final ok = video ? await ensureCameraAndMicPermissions() : await ensureMicrophonePermission();
+    if (!ok) return null;
+    try {
+      final constraints = <String, dynamic>{
+        'audio': true,
+        'video': video
+            ? {
+                'facingMode': frontCamera ? 'user' : 'environment',
+                'width': {'ideal': 1280},
+                'height': {'ideal': 720},
+                'frameRate': {'ideal': 30},
+              }
+            : false,
+      };
+      return await navigator.mediaDevices.getUserMedia(constraints);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> dispose() async {
+    await _player.dispose();
+    await _recorder.dispose();
+  }
+}

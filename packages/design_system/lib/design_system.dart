@@ -366,10 +366,10 @@ class DuoGradientButton extends StatelessWidget {
   }
 }
 
-/// Minimal DUO Brand Mark — Interlocking Twin Rings symbolizing "Two People, One Private Space".
+/// Official DUO Minimal Warp Brand Logo (Nano Banana generated asset — zero text).
 class DuoLogo extends StatelessWidget {
   final double size;
-  const DuoLogo({super.key, this.size = 40});
+  const DuoLogo({super.key, this.size = 44});
 
   @override
   Widget build(BuildContext context) {
@@ -377,59 +377,27 @@ class DuoLogo extends StatelessWidget {
       width: size,
       height: size,
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(size * 0.28),
-        gradient: const LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [Color(0xFF16161F), Color(0xFF09090B)],
-        ),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.12), width: 1),
+        borderRadius: BorderRadius.circular(size * 0.24),
         boxShadow: [
           BoxShadow(
-            color: DuoColors.darkAccent.withValues(alpha: 0.25),
-            blurRadius: size * 0.4,
+            color: DuoColors.darkAccent.withValues(alpha: 0.28),
+            blurRadius: size * 0.38,
             offset: const Offset(0, 4),
           ),
         ],
       ),
-      child: CustomPaint(painter: _DuoLogoPainter()),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(size * 0.24),
+        child: Image.asset(
+          'assets/branding/duo_logo.png',
+          package: 'design_system',
+          width: size,
+          height: size,
+          fit: BoxFit.cover,
+        ),
+      ),
     );
   }
-}
-
-class _DuoLogoPainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    final s = size.width;
-    final stroke = s * 0.085;
-    final r = s * 0.205;
-    final cy = s * 0.5;
-    final cxA = s * 0.39;
-    final cxB = s * 0.61;
-
-    final paintA = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = stroke
-      ..shader = const LinearGradient(
-        colors: [Color(0xFFFF5E7E), Color(0xFFFF8A65)],
-      ).createShader(Rect.fromCircle(center: Offset(cxA, cy), radius: r));
-
-    final paintB = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = stroke
-      ..shader = const LinearGradient(
-        colors: [Color(0xFFFF8A65), Color(0xFFA855F7)],
-      ).createShader(Rect.fromCircle(center: Offset(cxB, cy), radius: r));
-
-    canvas.drawCircle(Offset(cxA, cy), r, paintA);
-    canvas.drawCircle(Offset(cxB, cy), r, paintB);
-
-    final spark = Paint()..color = Colors.white.withValues(alpha: 0.92);
-    canvas.drawCircle(Offset(s * 0.5, cy), s * 0.036, spark);
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
 
 /// Modern Instagram/Telegram Avatar with glowing story/presence ring.
