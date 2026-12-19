@@ -262,14 +262,13 @@ class _AuthOnboardingScreenState extends State<AuthOnboardingScreen> {
                     child: SingleChildScrollView(
                       padding: const EdgeInsets.all(20),
                       child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 460),
-                        child: Card(
-                          child: Padding(
-                            padding: const EdgeInsets.all(28),
-                            child: _step == 0
-                                ? _buildAuthForm(context, isFa)
-                                : (_step == 1 ? _buildVerifyStep(context, isFa) : _buildPairingGate(context, isFa)),
-                          ),
+                        constraints: const BoxConstraints(maxWidth: 440),
+                        child: DuoGlass(
+                          borderRadius: BorderRadius.circular(28),
+                          padding: const EdgeInsets.all(28),
+                          child: _step == 0
+                              ? _buildAuthForm(context, isFa)
+                              : (_step == 1 ? _buildVerifyStep(context, isFa) : _buildPairingGate(context, isFa)),
                         ),
                       ),
                     ),
@@ -303,14 +302,11 @@ class _AuthOnboardingScreenState extends State<AuthOnboardingScreen> {
               ),
         ),
         const SizedBox(height: 22),
-        SegmentedButton<bool>(
-          segments: [
-            ButtonSegment(value: false, label: Text(isFa ? 'ساخت حساب' : 'Create Account')),
-            ButtonSegment(value: true, label: Text(isFa ? 'ورود' : 'Sign In')),
-          ],
-          selected: {_isLogin},
-          onSelectionChanged: (s) => setState(() {
-            _isLogin = s.first;
+        DuoPillSwitch(
+          labels: [isFa ? 'ساخت حساب' : 'Create Account', isFa ? 'ورود' : 'Sign In'],
+          selectedIndex: _isLogin ? 1 : 0,
+          onChanged: (idx) => setState(() {
+            _isLogin = idx == 1;
             _error = null;
           }),
         ),
@@ -392,13 +388,12 @@ class _AuthOnboardingScreenState extends State<AuthOnboardingScreen> {
           ),
         ],
         const SizedBox(height: 18),
-        FilledButton(
-          onPressed: _loading ? null : _submitAuth,
-          child: _loading
-              ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
-              : Text(_isLogin
-                  ? (isFa ? 'ادامه و ورود' : 'Continue')
-                  : (isFa ? 'ثبت‌نام و ارسال لینک تایید ایمیل' : 'Sign Up & Send Verification Link')),
+        DuoGradientButton(
+          loading: _loading,
+          label: _isLogin
+              ? (isFa ? 'ادامه و ورود' : 'Continue')
+              : (isFa ? 'ثبت‌نام و ارسال لینک تایید ایمیل' : 'Sign Up & Send Verification Link'),
+          onPressed: _submitAuth,
         ),
         if (_isLogin) ...[
           const SizedBox(height: 8),
@@ -515,7 +510,9 @@ class _AuthOnboardingScreenState extends State<AuthOnboardingScreen> {
           ),
         ),
         const SizedBox(height: 10),
-        FilledButton(
+        DuoGradientButton(
+          label: isFa ? 'شروع فضای دونفره' : 'Start Private Couple Space',
+          icon: Icons.favorite_rounded,
           onPressed: _bilateralConsent
               ? () => store.pairWithPartner(
                     _partnerNameCtrl.text.trim().isEmpty
@@ -523,7 +520,6 @@ class _AuthOnboardingScreenState extends State<AuthOnboardingScreen> {
                         : _partnerNameCtrl.text.trim(),
                   )
               : null,
-          child: Text(isFa ? 'شروع فضای دونفره' : 'Start Private Couple Space'),
         ),
         const SizedBox(height: 10),
         OutlinedButton.icon(

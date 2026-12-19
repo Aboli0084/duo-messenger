@@ -772,61 +772,69 @@ class _MessengerScreenState extends State<MessengerScreen> {
               Container(
                 constraints: const BoxConstraints(maxWidth: 420),
                 margin: const EdgeInsets.symmetric(vertical: 4),
-                padding: const EdgeInsets.fromLTRB(14, 10, 14, 8),
+                padding: const EdgeInsets.fromLTRB(15, 11, 15, 8),
                 decoration: BoxDecoration(
-                  color: bubbleColor,
+                  gradient: isMe ? DuoColors.outgoingBubbleGradient : null,
+                  color: isMe ? null : bubbleColor,
                   borderRadius: BorderRadius.only(
-                    topLeft: const Radius.circular(18),
-                    topRight: const Radius.circular(18),
-                    bottomLeft: Radius.circular(isMe ? 18 : 4),
-                    bottomRight: Radius.circular(isMe ? 4 : 18),
+                    topLeft: const Radius.circular(22),
+                    topRight: const Radius.circular(22),
+                    bottomLeft: Radius.circular(isMe ? 22 : 6),
+                    bottomRight: Radius.circular(isMe ? 6 : 22),
                   ),
-                  border: Border.all(
-                    color: isMe
-                        ? DuoColors.darkAccent.withValues(alpha: 0.24)
-                        : Theme.of(context).dividerColor,
-                  ),
+                  border: isMe ? null : Border.all(color: Theme.of(context).dividerColor),
+                  boxShadow: isMe
+                      ? [
+                          BoxShadow(
+                            color: DuoColors.darkAccent.withValues(alpha: 0.22),
+                            blurRadius: 16,
+                            offset: const Offset(0, 6),
+                          ),
+                        ]
+                      : null,
                 ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Align(alignment: AlignmentDirectional.centerStart, child: content),
-                    const SizedBox(height: 5),
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (msg.isSilent)
-                          const Padding(
-                            padding: EdgeInsets.only(left: 4, right: 4),
-                            child: Icon(Icons.notifications_off_outlined, size: 12, color: DuoColors.darkInkMuted),
+                child: DefaultTextStyle.merge(
+                  style: TextStyle(color: isMe ? Colors.white : null),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Align(alignment: AlignmentDirectional.centerStart, child: content),
+                      const SizedBox(height: 5),
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (msg.isSilent)
+                            Padding(
+                              padding: const EdgeInsets.only(left: 4, right: 4),
+                              child: Icon(Icons.notifications_off_outlined,
+                                  size: 12, color: isMe ? Colors.white70 : DuoColors.darkInkMuted),
+                            ),
+                          if (msg.isEdited)
+                            Padding(
+                              padding: const EdgeInsets.only(left: 4, right: 4),
+                              child: Text(isFa ? 'ویرایش‌شده' : 'edited',
+                                  style: TextStyle(fontSize: 10, color: isMe ? Colors.white70 : DuoColors.darkInkMuted)),
+                            ),
+                          Text(
+                            '${msg.createdAt.hour.toString().padLeft(2, '0')}:${msg.createdAt.minute.toString().padLeft(2, '0')}',
+                            style: TextStyle(fontSize: 10.5, color: isMe ? Colors.white70 : DuoColors.darkInkMuted),
                           ),
-                        if (msg.isEdited)
-                          Padding(
-                            padding: const EdgeInsets.only(left: 4, right: 4),
-                            child: Text(isFa ? 'ویرایش‌شده' : 'edited',
-                                style: const TextStyle(fontSize: 10, color: DuoColors.darkInkMuted)),
-                          ),
-                        Text(
-                          '${msg.createdAt.hour.toString().padLeft(2, '0')}:${msg.createdAt.minute.toString().padLeft(2, '0')}',
-                          style: const TextStyle(fontSize: 10.5, color: DuoColors.darkInkMuted),
-                        ),
-                        if (isMe) ...[
-                          const SizedBox(width: 4),
-                          Icon(
-                            msg.state == MessageState.queuedLocally
-                                ? Icons.schedule_rounded
-                                : (msg.state == MessageState.delivered || msg.state == MessageState.read
-                                    ? Icons.done_all_rounded
-                                    : Icons.check_rounded),
-                            size: 14,
-                            color: msg.state == MessageState.delivered || msg.state == MessageState.read
-                                ? DuoColors.emerald
-                                : DuoColors.darkInkMuted,
-                          ),
+                          if (isMe) ...[
+                            const SizedBox(width: 4),
+                            Icon(
+                              msg.state == MessageState.queuedLocally
+                                  ? Icons.schedule_rounded
+                                  : (msg.state == MessageState.delivered || msg.state == MessageState.read
+                                      ? Icons.done_all_rounded
+                                      : Icons.check_rounded),
+                              size: 14,
+                              color: Colors.white,
+                            ),
+                          ],
                         ],
-                      ],
-                    ),
-                  ],
+                      ),
+                    ],
+                  ),
                 ),
               ),
             if (msg.reactions.isNotEmpty)
@@ -903,62 +911,72 @@ class _MessengerScreenState extends State<MessengerScreen> {
   Widget _buildComposerBar(bool isFa) {
     return SafeArea(
       top: false,
-      child: Container(
-        padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
-        decoration: BoxDecoration(
-          color: Theme.of(context).colorScheme.surface,
-          border: Border(top: BorderSide(color: Theme.of(context).dividerColor)),
-        ),
-        child: Row(
-          children: [
-            IconButton(
-              tooltip: isFa ? 'فایل (تا ۱۰۰ مگابایت) و موقعیت' : 'Attach File (<=100 MB) / Location',
-              icon: const Icon(Icons.add_circle_outline_rounded),
-              onPressed: _showAttachmentsSheet,
-            ),
-            IconButton(
-              tooltip: isFa ? 'ویدیوی دایره‌ای (تا ۶۰ ثانیه)' : 'Round Video (<=60s)',
-              icon: const Icon(Icons.motion_photos_on_rounded),
-              onPressed: _openRoundVideoRecorder,
-            ),
-            IconButton(
-              tooltip: isFa ? 'ضبط پیام صوتی (تا ۵ دقیقه)' : 'Record Voice (<=5m)',
-              icon: const Icon(Icons.mic_none_rounded),
-              onPressed: _startVoiceRecord,
-            ),
-            Expanded(
-              child: TextField(
-                controller: _composer,
-                minLines: 1,
-                maxLines: 4,
-                onChanged: widget.store.saveDraft,
-                onSubmitted: (_) => _sendText(),
-                decoration: InputDecoration(
-                  hintText: _silentMode
-                      ? (isFa ? 'پیام بی‌صدا...' : 'Silent message...')
-                      : (isFa ? 'پیام رمزنگاری‌شده...' : 'Encrypted message...'),
-                  suffixIcon: IconButton(
-                    tooltip: isFa ? 'ارسال بی‌صدا (Silent)' : 'Silent Send',
-                    icon: Icon(
-                      _silentMode ? Icons.notifications_off_rounded : Icons.notifications_none_rounded,
-                      size: 19,
-                      color: _silentMode ? DuoColors.darkAccent : null,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 6, 12, 12),
+        child: DuoGlass(
+          borderRadius: BorderRadius.circular(28),
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+          child: Row(
+            children: [
+              IconButton(
+                tooltip: isFa ? 'فایل (تا ۱۰۰ مگابایت) و موقعیت' : 'Attach File (<=100 MB) / Location',
+                icon: const Icon(Icons.add_circle_outline_rounded, size: 22),
+                onPressed: _showAttachmentsSheet,
+              ),
+              IconButton(
+                tooltip: isFa ? 'ویدیوی دایره‌ای (تا ۶۰ ثانیه)' : 'Round Video (<=60s)',
+                icon: const Icon(Icons.motion_photos_on_rounded, size: 21),
+                onPressed: _openRoundVideoRecorder,
+              ),
+              IconButton(
+                tooltip: isFa ? 'ضبط پیام صوتی (تا ۵ دقیقه)' : 'Record Voice (<=5m)',
+                icon: const Icon(Icons.mic_none_rounded, size: 22),
+                onPressed: _startVoiceRecord,
+              ),
+              Expanded(
+                child: TextField(
+                  controller: _composer,
+                  minLines: 1,
+                  maxLines: 4,
+                  onChanged: widget.store.saveDraft,
+                  onSubmitted: (_) => _sendText(),
+                  decoration: InputDecoration(
+                    filled: false,
+                    border: InputBorder.none,
+                    enabledBorder: InputBorder.none,
+                    focusedBorder: InputBorder.none,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+                    hintText: _silentMode
+                        ? (isFa ? 'پیام بی‌صدا...' : 'Silent message...')
+                        : (isFa ? 'پیام...' : 'Message...'),
+                    suffixIcon: IconButton(
+                      tooltip: isFa ? 'ارسال بی‌صدا (Silent)' : 'Silent Send',
+                      icon: Icon(
+                        _silentMode ? Icons.notifications_off_rounded : Icons.notifications_none_rounded,
+                        size: 18,
+                        color: _silentMode ? DuoColors.darkAccent : null,
+                      ),
+                      onPressed: () => setState(() => _silentMode = !_silentMode),
                     ),
-                    onPressed: () => setState(() => _silentMode = !_silentMode),
                   ),
                 ),
               ),
-            ),
-            const SizedBox(width: 8),
-            FilledButton(
-              style: FilledButton.styleFrom(
-                shape: const CircleBorder(),
-                padding: const EdgeInsets.all(13),
+              const SizedBox(width: 4),
+              InkWell(
+                onTap: _sendText,
+                borderRadius: BorderRadius.circular(999),
+                child: Container(
+                  width: 40,
+                  height: 40,
+                  decoration: const BoxDecoration(
+                    gradient: DuoColors.brandGradient,
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(Icons.arrow_upward_rounded, color: Colors.white, size: 20),
+                ),
               ),
-              onPressed: _sendText,
-              child: const Icon(Icons.arrow_upward_rounded, size: 20),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

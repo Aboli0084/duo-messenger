@@ -271,26 +271,48 @@ class _DiscoverHubScreenState extends State<DiscoverHubScreen> with SingleTicker
                             ),
                           ],
                         ),
-                        padding: const EdgeInsets.all(24),
+                        padding: const EdgeInsets.all(18),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
+                            // Instagram/Tinder Story-style top indicator bars
+                            Row(
+                              children: List.generate(
+                                3,
+                                (idx) => Expanded(
+                                  child: Container(
+                                    height: 3,
+                                    margin: const EdgeInsets.symmetric(horizontal: 3),
+                                    decoration: BoxDecoration(
+                                      color: idx == 0 ? Colors.white : Colors.white.withValues(alpha: 0.28),
+                                      borderRadius: BorderRadius.circular(99),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 12),
                             Row(
                               children: [
                                 Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                  padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
                                   decoration: BoxDecoration(
-                                    color: Colors.black38,
+                                    color: Colors.black.withValues(alpha: 0.42),
                                     borderRadius: BorderRadius.circular(99),
+                                    border: Border.all(color: Colors.white.withValues(alpha: 0.14)),
                                   ),
-                                  child: Text(
-                                    top.approxCity,
-                                    style: const TextStyle(color: Colors.white, fontSize: 11.5),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      const Icon(Icons.near_me_rounded, size: 12, color: Colors.white70),
+                                      const SizedBox(width: 5),
+                                      Text(top.approxCity, style: const TextStyle(color: Colors.white, fontSize: 11.5)),
+                                    ],
                                   ),
                                 ),
                                 const Spacer(),
                                 PopupMenuButton<String>(
-                                  icon: const Icon(Icons.more_horiz_rounded, color: Colors.white70),
+                                  icon: const Icon(Icons.more_horiz_rounded, color: Colors.white),
                                   onSelected: (v) {
                                     if (v == 'block') {
                                       setState(() => widget.store.blockedUids.add(top.uid));
@@ -317,13 +339,13 @@ class _DiscoverHubScreenState extends State<DiscoverHubScreen> with SingleTicker
                               Align(
                                 alignment: _dragX > 0 ? Alignment.centerLeft : Alignment.centerRight,
                                 child: Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
                                   decoration: BoxDecoration(
                                     border: Border.all(
                                       color: _dragX > 0 ? DuoColors.emerald : DuoColors.crimson,
                                       width: 2.5,
                                     ),
-                                    borderRadius: BorderRadius.circular(10),
+                                    borderRadius: BorderRadius.circular(12),
                                   ),
                                   child: Text(
                                     _dragX > 0 ? 'LIKE' : 'PASS',
@@ -337,29 +359,50 @@ class _DiscoverHubScreenState extends State<DiscoverHubScreen> with SingleTicker
                               ),
                             ],
                             const Spacer(),
-                            DuoAvatar(name: top.name, size: 78, gradient: [DuoColors.darkAccent, top.palette.first]),
-                            const SizedBox(height: 16),
-                            Text(
-                              '${top.name}، ${top.age}',
-                              style: const TextStyle(color: Colors.white, fontSize: 28, fontWeight: FontWeight.w800),
-                            ),
-                            Text('@${top.username}', style: const TextStyle(color: Colors.white70, fontSize: 13)),
-                            const SizedBox(height: 10),
-                            Text(top.bio, style: const TextStyle(color: Colors.white, fontSize: 14, height: 1.45)),
-                            const SizedBox(height: 14),
-                            Wrap(
-                              spacing: 8,
-                              runSpacing: 8,
-                              children: top.interests
-                                  .map((tag) => Container(
-                                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-                                        decoration: BoxDecoration(
-                                          color: Colors.white.withValues(alpha: 0.14),
-                                          borderRadius: BorderRadius.circular(99),
+                            // Frosted Glass Bottom Profile Sheet Overlay (Tinder/Hinge 2026 style)
+                            DuoGlass(
+                              borderRadius: BorderRadius.circular(22),
+                              padding: const EdgeInsets.all(18),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      DuoAvatar(name: top.name, size: 52, gradient: [DuoColors.darkAccent, top.palette.first]),
+                                      const SizedBox(width: 12),
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment: CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              '${top.name}، ${top.age}',
+                                              style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w800),
+                                            ),
+                                            Text('@${top.username}', style: const TextStyle(color: Colors.white70, fontSize: 12.5)),
+                                          ],
                                         ),
-                                        child: Text(tag, style: const TextStyle(color: Colors.white, fontSize: 12)),
-                                      ))
-                                  .toList(),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 10),
+                                  Text(top.bio, style: const TextStyle(color: Colors.white, fontSize: 13.5, height: 1.45)),
+                                  const SizedBox(height: 12),
+                                  Wrap(
+                                    spacing: 6,
+                                    runSpacing: 6,
+                                    children: top.interests
+                                        .map((tag) => Container(
+                                              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 4),
+                                              decoration: BoxDecoration(
+                                                color: Colors.white.withValues(alpha: 0.14),
+                                                borderRadius: BorderRadius.circular(99),
+                                              ),
+                                              child: Text(tag, style: const TextStyle(color: Colors.white, fontSize: 11.5)),
+                                            ))
+                                        .toList(),
+                                  ),
+                                ],
+                              ),
                             ),
                           ],
                         ),
