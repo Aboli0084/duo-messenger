@@ -495,15 +495,23 @@ class FirestoreDiscoverService {
       final docs = json['documents'] as List<dynamic>? ?? [];
       final out = <LiveRemoteMessage>[];
       for (final d in docs) {
-        final f = (d as Map<String, dynamic>)['fields'] as Map<String, dynamic>? ?? {};
+        final docMap = d as Map<String, dynamic>;
+        final f = docMap['fields'] as Map<String, dynamic>? ?? {};
         final id = _str(f, 'id');
         if (id.isEmpty) continue;
+        // Prefer Firestore's authoritative UTC server `createTime` so PC/Phone clock skew never scrambles message order!
+        int serverMs = 0;
+        final createTimeStr = docMap['createTime'] as String?;
+        if (createTimeStr != null && createTimeStr.isNotEmpty) {
+          serverMs = DateTime.tryParse(createTimeStr)?.millisecondsSinceEpoch ?? 0;
+        }
+        final clientMs = int.tryParse((f['createdAtMs'] as Map<String, dynamic>?)?['integerValue']?.toString() ?? '') ?? 0;
         out.add(LiveRemoteMessage(
           id: id,
           senderUid: _str(f, 'senderUid'),
           type: _str(f, 'type', fallback: 'text'),
           bodyB64: _str(f, 'bodyB64'),
-          createdAtMs: int.tryParse((f['createdAtMs'] as Map<String, dynamic>?)?['integerValue']?.toString() ?? '') ?? 0,
+          createdAtMs: serverMs > 0 ? serverMs : clientMs,
         ));
       }
       out.sort((a, b) => a.createdAtMs.compareTo(b.createdAtMs));

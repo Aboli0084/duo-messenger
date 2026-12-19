@@ -759,7 +759,40 @@ class DuoStore extends ChangeNotifier {
           }
           continue;
         }
-        if (existingIds.contains(rm.id)) continue;
+        final serverTime = DateTime.fromMillisecondsSinceEpoch(
+          rm.createdAtMs > 0 ? rm.createdAtMs : DateTime.now().millisecondsSinceEpoch,
+        );
+        if (existingIds.contains(rm.id)) {
+          // Sync local message timestamp to Firestore's authoritative server clock so Phone & PC order match 100%
+          final idx = messages.indexWhere((m) => m.id == rm.id);
+          if (idx >= 0 && (messages[idx].createdAt.millisecondsSinceEpoch - serverTime.millisecondsSinceEpoch).abs() > 1500) {
+            final cur = messages[idx];
+            messages[idx] = ChatMessageItem(
+              id: cur.id,
+              senderUid: cur.senderUid,
+              type: cur.type,
+              state: cur.state,
+              text: cur.text,
+              replyToId: cur.replyToId,
+              replyPreview: cur.replyPreview,
+              reactions: cur.reactions,
+              isPinned: cur.isPinned,
+              isEdited: cur.isEdited,
+              isSilent: cur.isSilent,
+              isViewOnce: cur.isViewOnce,
+              viewOnceConsumed: cur.viewOnceConsumed,
+              durationSec: cur.durationSec,
+              fileName: cur.fileName,
+              mediaLocalPath: cur.mediaLocalPath,
+              fileBytes: cur.fileBytes,
+              scheduledFor: cur.scheduledFor,
+              disappearsAt: cur.disappearsAt,
+              createdAt: serverTime,
+            );
+            changed = true;
+          }
+          continue;
+        }
         String decoded = '';
         try {
           decoded = utf8.decode(base64Decode(rm.bodyB64));
@@ -772,7 +805,7 @@ class DuoStore extends ChangeNotifier {
           type: MessageType.values.firstWhere((e) => e.name == rm.type, orElse: () => MessageType.text),
           state: MessageState.delivered,
           text: decoded,
-          createdAt: DateTime.fromMillisecondsSinceEpoch(rm.createdAtMs > 0 ? rm.createdAtMs : DateTime.now().millisecondsSinceEpoch),
+          createdAt: serverTime,
         ));
         changed = true;
       }
