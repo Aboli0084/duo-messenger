@@ -137,6 +137,34 @@ class _AuthOnboardingScreenState extends State<AuthOnboardingScreen> {
     setState(() => _step = 2);
   }
 
+  Future<void> _forgotPassword() async {
+    final isFa = widget.store.isFa;
+    final email = _emailCtrl.text.trim();
+    if (!email.contains('@') || !email.contains('.')) {
+      setState(() => _error = isFa
+          ? 'ابتدا ایمیل خود را وارد کنید تا لینک بازیابی رمز ارسال شود.'
+          : 'Enter your email first to receive a password reset link.');
+      return;
+    }
+    setState(() {
+      _loading = true;
+      _error = null;
+      _info = null;
+    });
+    final err = await widget.store.authService.sendPasswordReset(email);
+    if (!mounted) return;
+    setState(() {
+      _loading = false;
+      if (err != null) {
+        _error = FirebaseAuthService.localizeError(err, isFa: isFa);
+      } else {
+        _info = isFa
+            ? 'لینک بازیابی رمز عبور به $email ارسال شد.'
+            : 'Password reset link sent to $email.';
+      }
+    });
+  }
+
   Future<void> _resendEmail() async {
     if (_pendingIdToken == null) return;
     final isFa = widget.store.isFa;
@@ -341,7 +369,27 @@ class _AuthOnboardingScreenState extends State<AuthOnboardingScreen> {
         ],
         if (_error != null) ...[
           const SizedBox(height: 10),
-          Text(_error!, style: const TextStyle(color: DuoColors.crimson, fontSize: 12.5)),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(
+              color: DuoColors.crimson.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: DuoColors.crimson.withValues(alpha: 0.35)),
+            ),
+            child: Text(_error!, style: const TextStyle(color: DuoColors.crimson, fontSize: 12.5)),
+          ),
+        ],
+        if (_info != null) ...[
+          const SizedBox(height: 10),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(
+              color: DuoColors.emerald.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: DuoColors.emerald.withValues(alpha: 0.35)),
+            ),
+            child: Text(_info!, style: const TextStyle(color: DuoColors.emerald, fontSize: 12.5)),
+          ),
         ],
         const SizedBox(height: 18),
         FilledButton(
@@ -352,6 +400,19 @@ class _AuthOnboardingScreenState extends State<AuthOnboardingScreen> {
                   ? (isFa ? 'ادامه و ورود' : 'Continue')
                   : (isFa ? 'ثبت‌نام و ارسال لینک تایید ایمیل' : 'Sign Up & Send Verification Link')),
         ),
+        if (_isLogin) ...[
+          const SizedBox(height: 8),
+          Align(
+            alignment: AlignmentDirectional.centerEnd,
+            child: TextButton(
+              onPressed: _loading ? null : _forgotPassword,
+              child: Text(
+                isFa ? 'فراموشی رمز عبور؟ ارسال لینک بازیابی' : 'Forgot password? Send reset link',
+                style: const TextStyle(fontSize: 12.5),
+              ),
+            ),
+          ),
+        ],
       ],
     );
   }
