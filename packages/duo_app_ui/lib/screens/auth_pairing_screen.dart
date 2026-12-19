@@ -416,37 +416,122 @@ class _AuthOnboardingScreenState extends State<AuthOnboardingScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const Icon(Icons.mark_email_read_outlined, size: 46, color: DuoColors.emerald),
-        const SizedBox(height: 14),
-        Text(
-          isFa ? 'تایید ایمیل (لینک به جیمیل ارسال شد)' : 'Verify Your Email Address',
-          textAlign: TextAlign.center,
-          style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
+        Center(
+          child: Container(
+            width: 72,
+            height: 72,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              gradient: DuoColors.brandGradient,
+              boxShadow: [
+                BoxShadow(
+                  color: DuoColors.darkAccent.withValues(alpha: 0.35),
+                  blurRadius: 24,
+                  offset: const Offset(0, 8),
+                ),
+              ],
+            ),
+            child: const Icon(Icons.mark_email_unread_rounded, size: 34, color: Colors.white),
+          ),
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 18),
         Text(
-          _info ??
-              (isFa
-                  ? 'یک لینک تایید به ${_emailCtrl.text} ارسال شد. لطفاً ایمیل خود را باز کنید، روی لینک بزنید و سپس دکمه زیر را فشار دهید.'
-                  : 'A verification link was sent to ${_emailCtrl.text}. Open your inbox, click the link, then tap below.'),
+          isFa ? 'تایید ایمیل شما' : 'Verify Your Email',
           textAlign: TextAlign.center,
-          style: Theme.of(context).textTheme.bodySmall,
-        ),
-        if (_error != null) ...[
-          const SizedBox(height: 12),
-          Text(_error!, textAlign: TextAlign.center, style: const TextStyle(color: DuoColors.crimson, fontSize: 12.5)),
-        ],
-        const SizedBox(height: 20),
-        FilledButton(
-          onPressed: _loading ? null : _confirmVerify,
-          child: _loading
-              ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
-              : Text(isFa ? 'تایید کردم، بررسی کن و وارد شو' : 'I Verified — Check & Continue'),
+          style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800),
         ),
         const SizedBox(height: 10),
-        OutlinedButton(
-          onPressed: _loading ? null : _resendEmail,
-          child: Text(isFa ? 'ارسال مجدد لینک تایید' : 'Resend Verification Link'),
+        Center(
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+            decoration: BoxDecoration(
+              color: DuoColors.darkAccent.withValues(alpha: 0.14),
+              borderRadius: BorderRadius.circular(999),
+              border: Border.all(color: DuoColors.darkAccent.withValues(alpha: 0.35)),
+            ),
+            child: Text(
+              _emailCtrl.text.trim(),
+              style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: DuoColors.darkAccent),
+            ),
+          ),
+        ),
+        const SizedBox(height: 16),
+        Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: Theme.of(context).colorScheme.surface.withValues(alpha: 0.6),
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: Theme.of(context).dividerColor),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                isFa ? '۱. صندوق ورودی جیمیل (یا Spam) را باز کنید.' : '1. Open your Gmail inbox (or Spam folder).',
+                style: const TextStyle(fontSize: 12.5, height: 1.6),
+              ),
+              Text(
+                isFa ? '۲. روی لینک تایید ارسال‌شده کلیک کنید.' : '2. Tap the verification link inside the email.',
+                style: const TextStyle(fontSize: 12.5, height: 1.6),
+              ),
+              Text(
+                isFa ? '۳. به برنامه برگردید و دکمه زیر را بزنید.' : '3. Return here and tap the button below.',
+                style: const TextStyle(fontSize: 12.5, height: 1.6),
+              ),
+            ],
+          ),
+        ),
+        if (_info != null) ...[
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+            decoration: BoxDecoration(
+              color: DuoColors.emerald.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Text(_info!, textAlign: TextAlign.center, style: const TextStyle(color: DuoColors.emerald, fontSize: 12)),
+          ),
+        ],
+        if (_error != null) ...[
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+            decoration: BoxDecoration(
+              color: DuoColors.crimson.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Text(_error!, textAlign: TextAlign.center, style: const TextStyle(color: DuoColors.crimson, fontSize: 12)),
+          ),
+        ],
+        const SizedBox(height: 20),
+        DuoGradientButton(
+          loading: _loading,
+          icon: Icons.verified_rounded,
+          label: isFa ? 'تایید کردم، بررسی کن و وارد شو' : 'I Verified — Check & Continue',
+          onPressed: _confirmVerify,
+        ),
+        const SizedBox(height: 10),
+        Row(
+          children: [
+            Expanded(
+              child: OutlinedButton(
+                onPressed: _loading ? null : _resendEmail,
+                child: Text(isFa ? 'ارسال مجدد لینک' : 'Resend Link', style: const TextStyle(fontSize: 12.5)),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: TextButton(
+                onPressed: _loading
+                    ? null
+                    : () => setState(() {
+                          _step = 0;
+                          _error = null;
+                        }),
+                child: Text(isFa ? 'تغییر ایمیل' : 'Change Email', style: const TextStyle(fontSize: 12.5)),
+              ),
+            ),
+          ],
         ),
       ],
     );
