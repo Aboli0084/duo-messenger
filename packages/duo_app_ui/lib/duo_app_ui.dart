@@ -26,7 +26,7 @@ class DuoApplication extends StatefulWidget {
 class _DuoApplicationState extends State<DuoApplication> {
   final DuoStore _store = DuoStore();
   int _navIndex = 0;
-  bool _showInspector = true;
+  bool _showInspector = false;
 
   @override
   void initState() {
@@ -72,8 +72,8 @@ class _DuoApplicationState extends State<DuoApplication> {
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final useDesktop = widget.preferDesktopLayout || constraints.maxWidth >= 920;
-        return useDesktop ? _buildDesktopThreePane(context) : _buildMobileShell(context);
+        final useDesktop = constraints.maxWidth >= 900;
+        return useDesktop ? _buildDesktopThreePane(context, constraints.maxWidth) : _buildMobileShell(context);
       },
     );
   }
@@ -174,7 +174,7 @@ class _DuoApplicationState extends State<DuoApplication> {
     );
   }
 
-  Widget _buildDesktopThreePane(BuildContext context) {
+  Widget _buildDesktopThreePane(BuildContext context, double viewportWidth) {
     final pages = _buildPages(allowInspectorToggle: true);
     final safeIdx = _navIndex.clamp(0, pages.length - 1);
     final isFa = _store.isFa;
@@ -386,8 +386,8 @@ class _DuoApplicationState extends State<DuoApplication> {
             child: IndexedStack(index: safeIdx, children: pages),
           ),
 
-          // Pane 4: Sleek Right Inspector
-          if (_showInspector) ...[
+          // Pane 4: Sleek Right Inspector (only when partnered, toggled on, and viewport wide enough)
+          if (_showInspector && _store.hasActivePartner && viewportWidth >= 1120) ...[
             const VerticalDivider(width: 1),
             Container(
               width: 264,

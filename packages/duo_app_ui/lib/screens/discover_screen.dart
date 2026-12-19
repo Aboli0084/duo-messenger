@@ -205,7 +205,7 @@ class _DiscoverHubScreenState extends State<DiscoverHubScreen> with SingleTicker
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(isFa ? 'آشنایی (Discover)' : 'Discover', style: const TextStyle(fontWeight: FontWeight.w800)),
+        title: Text(isFa ? 'آشنایی' : 'Discover', style: const TextStyle(fontWeight: FontWeight.w800)),
         actions: [
           IconButton(
             tooltip: isFa ? 'به‌روزرسانی کاربران واقعی' : 'Refresh Live Users',
@@ -221,7 +221,7 @@ class _DiscoverHubScreenState extends State<DiscoverHubScreen> with SingleTicker
         bottom: TabBar(
           controller: _tabs,
           tabs: [
-            Tab(text: isFa ? 'مرور (Swipe)' : 'Browse'),
+            Tab(text: isFa ? 'مرور' : 'Browse'),
             Tab(text: isFa ? 'جستجو و فیلتر' : 'Search'),
             Tab(text: isFa ? 'درخواست‌ها' : 'Requests'),
           ],
@@ -366,32 +366,28 @@ class _DiscoverHubScreenState extends State<DiscoverHubScreen> with SingleTicker
                               ],
                             ),
                             const Spacer(),
+                            // Centered Portrait Monogram Spotlight (eliminates empty top void)
+                            Center(
+                              child: DuoAvatar(
+                                name: top.displayName,
+                                size: 108,
+                                gradient: [DuoColors.darkAccent, palette.first],
+                              ),
+                            ),
+                            const Spacer(),
                             DuoGlass(
                               borderRadius: BorderRadius.circular(22),
-                              padding: const EdgeInsets.all(18),
+                              padding: const EdgeInsets.all(16),
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Row(
-                                    children: [
-                                      DuoAvatar(name: top.displayName, size: 52, gradient: [DuoColors.darkAccent, palette.first]),
-                                      const SizedBox(width: 12),
-                                      Expanded(
-                                        child: Column(
-                                          crossAxisAlignment: CrossAxisAlignment.start,
-                                          children: [
-                                            Text(
-                                              '${top.displayName}، ${top.age}',
-                                              style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w800),
-                                            ),
-                                            Text('@${top.username}', style: const TextStyle(color: Colors.white70, fontSize: 12.5)),
-                                          ],
-                                        ),
-                                      ),
-                                    ],
+                                  Text(
+                                    '${top.displayName}، ${top.age}',
+                                    style: const TextStyle(color: Colors.white, fontSize: 21, fontWeight: FontWeight.w800),
                                   ),
+                                  Text('@${top.username}', style: const TextStyle(color: Colors.white70, fontSize: 12.5)),
                                   if (top.bio.isNotEmpty) ...[
-                                    const SizedBox(height: 10),
+                                    const SizedBox(height: 8),
                                     Text(top.bio, maxLines: 2, overflow: TextOverflow.ellipsis,
                                         style: const TextStyle(color: Colors.white, fontSize: 13.5, height: 1.45)),
                                   ],

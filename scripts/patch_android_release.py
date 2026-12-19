@@ -18,6 +18,7 @@ PERMS = """    <uses-permission android:name="android.permission.INTERNET"/>
 
 if "android.permission.RECORD_AUDIO" not in manifest:
     manifest = manifest.replace("<application", PERMS + "    <application", 1)
+manifest = manifest.replace('android:label="duo_mobile"', 'android:label="DUO"')
 manifest_path.write_text(manifest, encoding="utf-8")
 
 gradle_path = Path("android/app/build.gradle.kts")

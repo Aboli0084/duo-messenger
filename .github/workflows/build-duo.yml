@@ -91,6 +91,7 @@ jobs:
           flutter create . --platforms=windows --project-name duo_desktop --org app.duo.messenger
           Remove-Item -Force -ErrorAction SilentlyContinue test/widget_test.dart
           Copy-Item -Force "..\..\assets\branding\duo_icon.ico" "windows\runner\resources\app_icon.ico"
+          (Get-Content windows\runner\main.cpp) -replace 'L"duo_desktop"', 'L"DUO"' | Set-Content windows\runner\main.cpp
           flutter pub get
           flutter analyze --no-fatal-infos --no-fatal-warnings
           flutter build windows --release `
