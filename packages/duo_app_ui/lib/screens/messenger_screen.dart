@@ -1,8 +1,11 @@
 import 'dart:async';
+import 'dart:io';
 import 'package:design_system/design_system.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:localization/localization.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:shared_models/shared_models.dart';
 import '../services/media_hardware_service.dart';
 import '../state/duo_store.dart';
@@ -234,9 +237,9 @@ class _MessengerScreenState extends State<MessengerScreen> {
 
   Future<void> _openRoundVideoRecorder() async {
     final isFa = widget.store.isFa;
-    final resultPath = await _hardware.captureRoundVideo(frontCamera: true);
+    final permOk = await _hardware.ensureCallPermissions(video: true);
     if (!mounted) return;
-    if (resultPath == 'PERMISSION_DENIED') {
+    if (!permOk) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(isFa
@@ -246,13 +249,20 @@ class _MessengerScreenState extends State<MessengerScreen> {
       );
       return;
     }
-    if (resultPath == null || resultPath.isEmpty) return;
+
+    final result = await showDialog<({String? path, int durationSec})>(
+      context: context,
+      barrierDismissible: false,
+      barrierColor: Colors.black.withValues(alpha: 0.86),
+      builder: (_) => _TelegramRoundVideoDialog(isFa: isFa),
+    );
+    if (!mounted || result == null) return;
 
     widget.store.sendMessage(
       type: MessageType.roundVideo,
-      text: isFa ? 'ویدیوی دایره‌ای ضبط‌شده' : 'Recorded Round Video',
-      durationSec: 15,
-      mediaLocalPath: resultPath,
+      text: isFa ? 'پیام ویدیویی دایره‌ای' : 'Round Video Note',
+      durationSec: result.durationSec,
+      mediaLocalPath: result.path,
       isSilent: _silentMode,
     );
     _scrollToBottom();
@@ -669,8 +679,8 @@ class _MessengerScreenState extends State<MessengerScreen> {
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
                 decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(99)),
                 child: Text(
-                  '0:${(msg.durationSec ?? 15).toString().padLeft(2, '0')} • E2EE',
-                  style: const TextStyle(color: Colors.white, fontSize: 11),
+                  '0:${(msg.durationSec ?? 15).toString().padLeft(2, '0')}',
+                  style: const TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.w700),
                 ),
               ),
             ),
@@ -963,78 +973,120 @@ class _MessengerScreenState extends State<MessengerScreen> {
   }
 
   Widget _buildComposerBar(bool isFa) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final hasText = _composer.text.trim().isNotEmpty;
+
     return SafeArea(
       top: false,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(12, 6, 12, 12),
-        child: DuoGlass(
-          borderRadius: BorderRadius.circular(28),
-          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-          child: Row(
-            children: [
-              IconButton(
-                tooltip: isFa ? 'فایل (تا ۱۰۰ مگابایت) و موقعیت' : 'Attach File (<=100 MB) / Location',
-                icon: const Icon(Icons.add_circle_outline_rounded, size: 22),
-                onPressed: _showAttachmentsSheet,
-              ),
-              IconButton(
-                tooltip: isFa ? 'ویدیوی دایره‌ای (تا ۶۰ ثانیه)' : 'Round Video (<=60s)',
-                icon: const Icon(Icons.motion_photos_on_rounded, size: 21),
-                onPressed: _openRoundVideoRecorder,
-              ),
-              IconButton(
-                tooltip: isFa ? 'ضبط پیام صوتی (تا ۵ دقیقه)' : 'Record Voice (<=5m)',
-                icon: const Icon(Icons.mic_none_rounded, size: 22),
-                onPressed: _startVoiceRecord,
-              ),
-              Expanded(
-                child: TextField(
-                  controller: _composer,
-                  minLines: 1,
-                  maxLines: 4,
-                  onChanged: widget.store.saveDraft,
-                  onSubmitted: (_) => _sendText(),
-                  decoration: InputDecoration(
-                    filled: false,
-                    border: InputBorder.none,
-                    enabledBorder: InputBorder.none,
-                    focusedBorder: InputBorder.none,
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
-                    hintText: _silentMode
-                        ? (isFa ? 'پیام بی‌صدا...' : 'Silent message...')
-                        : (isFa ? 'پیام...' : 'Message...'),
-                    suffixIcon: IconButton(
-                      tooltip: isFa ? 'ارسال بی‌صدا (Silent)' : 'Silent Send',
-                      icon: Icon(
-                        _silentMode ? Icons.notifications_off_rounded : Icons.notifications_none_rounded,
-                        size: 18,
-                        color: _silentMode ? DuoColors.darkAccent : null,
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(10, 6, 10, 10),
+        color: isDark ? Colors.black : Colors.white,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (_silentMode || _viewOnceMode)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Row(
+                  children: [
+                    if (_silentMode)
+                      Padding(
+                        padding: const EdgeInsetsDirectional.only(end: 6),
+                        child: InputChip(
+                          visualDensity: VisualDensity.compact,
+                          avatar: const Icon(Icons.notifications_off_rounded, size: 15),
+                          label: Text(isFa ? 'ارسال بی‌صدا' : 'Silent', style: const TextStyle(fontSize: 11.5)),
+                          onDeleted: () => setState(() => _silentMode = false),
+                        ),
                       ),
-                      onPressed: () => setState(() => _silentMode = !_silentMode),
+                    if (_viewOnceMode)
+                      InputChip(
+                        visualDensity: VisualDensity.compact,
+                        avatar: const Icon(Icons.looks_one_rounded, size: 15, color: DuoColors.emerald),
+                        label: Text(isFa ? 'یک‌بار مصرف' : 'View Once', style: const TextStyle(fontSize: 11.5)),
+                        onDeleted: () => setState(() => _viewOnceMode = false),
+                      ),
+                  ],
+                ),
+              ),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                // Telegram-style wide rounded input pill
+                Expanded(
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: isDark ? const Color(0xFF161618) : const Color(0xFFF2F2F7),
+                      borderRadius: BorderRadius.circular(24),
+                      border: Border.all(color: Theme.of(context).dividerColor, width: 0.7),
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        IconButton(
+                          tooltip: isFa ? 'پیوست فایل، موقعیت و گزینه‌ها' : 'Attach & Options',
+                          icon: const Icon(Icons.attach_file_rounded, size: 21),
+                          onPressed: _showAttachmentsSheet,
+                        ),
+                        Expanded(
+                          child: TextField(
+                            controller: _composer,
+                            minLines: 1,
+                            maxLines: 5,
+                            textInputAction: TextInputAction.newline,
+                            onChanged: (v) {
+                              widget.store.saveDraft(v);
+                              setState(() {});
+                            },
+                            decoration: InputDecoration(
+                              filled: false,
+                              border: InputBorder.none,
+                              enabledBorder: InputBorder.none,
+                              focusedBorder: InputBorder.none,
+                              isDense: true,
+                              contentPadding: const EdgeInsets.symmetric(horizontal: 4, vertical: 12),
+                              hintText: isFa ? 'پیام...' : 'Message...',
+                            ),
+                          ),
+                        ),
+                        if (!hasText)
+                          IconButton(
+                            tooltip: isFa ? 'ویدیوی دایره‌ای (تلگرامی)' : 'Round Video Note',
+                            icon: const Icon(Icons.motion_photos_on_rounded, size: 21),
+                            onPressed: _openRoundVideoRecorder,
+                          ),
+                      ],
                     ),
                   ),
                 ),
-              ),
-              const SizedBox(width: 4),
-              InkWell(
-                onTap: _sendText,
-                borderRadius: BorderRadius.circular(999),
-                child: Container(
-                  width: 38,
-                  height: 38,
-                  decoration: BoxDecoration(
-                    color: Theme.of(context).brightness == Brightness.dark ? Colors.white : Colors.black,
-                    shape: BoxShape.circle,
-                  ),
-                  child: Icon(
-                    Icons.arrow_upward_rounded,
-                    color: Theme.of(context).brightness == Brightness.dark ? Colors.black : Colors.white,
-                    size: 19,
+                const SizedBox(width: 8),
+                // Telegram-style morphing 44x44 circular Send / Mic button
+                GestureDetector(
+                  onTap: hasText ? _sendText : _startVoiceRecord,
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 160),
+                    width: 44,
+                    height: 44,
+                    decoration: BoxDecoration(
+                      color: hasText
+                          ? (isDark ? DuoColors.darkAccentBlue : Colors.black)
+                          : (isDark ? const Color(0xFF1E1E22) : const Color(0xFFE5E5EA)),
+                      shape: BoxShape.circle,
+                    ),
+                    child: AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 150),
+                      child: Icon(
+                        hasText ? Icons.arrow_upward_rounded : Icons.mic_rounded,
+                        key: ValueKey(hasText),
+                        color: hasText ? Colors.white : (isDark ? Colors.white : Colors.black),
+                        size: 21,
+                      ),
+                    ),
                   ),
                 ),
-              ),
-            ],
-          ),
+              ],
+            ),
+          ],
         ),
       ),
     );
@@ -1111,6 +1163,37 @@ class _MessengerScreenState extends State<MessengerScreen> {
                   _scrollToBottom();
                 },
               ),
+              const Divider(height: 1),
+              ListTile(
+                leading: Icon(Icons.looks_one_rounded, color: _viewOnceMode ? DuoColors.emerald : null),
+                title: Text(isFa ? 'پیام یک‌بار مصرف (ضد اسکرین‌شات خودکار)' : 'View-Once Message (Auto-Protected)'),
+                trailing: Switch(
+                  value: _viewOnceMode,
+                  onChanged: (v) {
+                    setState(() => _viewOnceMode = v);
+                    Navigator.pop(ctx);
+                  },
+                ),
+                onTap: () {
+                  setState(() => _viewOnceMode = !_viewOnceMode);
+                  Navigator.pop(ctx);
+                },
+              ),
+              ListTile(
+                leading: Icon(_silentMode ? Icons.notifications_off_rounded : Icons.notifications_none_rounded),
+                title: Text(isFa ? 'ارسال بی‌صدا (Silent)' : 'Send Silently'),
+                trailing: Switch(
+                  value: _silentMode,
+                  onChanged: (v) {
+                    setState(() => _silentMode = v);
+                    Navigator.pop(ctx);
+                  },
+                ),
+                onTap: () {
+                  setState(() => _silentMode = !_silentMode);
+                  Navigator.pop(ctx);
+                },
+              ),
             ],
           ),
         ),
@@ -1172,6 +1255,270 @@ class _MessengerScreenState extends State<MessengerScreen> {
         actions: [
           FilledButton(onPressed: () => Navigator.pop(ctx), child: Text(isFa ? 'تایید شد' : 'Verified')),
         ],
+      ),
+    );
+  }
+}
+
+/// True In-App Telegram-Style Circular Round Video Note Recorder.
+/// Renders live camera preview inside a 260x260 circle right over the chat with a 60s progress ring,
+/// camera flip, and real MediaRecorder file capture (never launches external system camera app).
+class _TelegramRoundVideoDialog extends StatefulWidget {
+  final bool isFa;
+  const _TelegramRoundVideoDialog({required this.isFa});
+
+  @override
+  State<_TelegramRoundVideoDialog> createState() => _TelegramRoundVideoDialogState();
+}
+
+class _TelegramRoundVideoDialogState extends State<_TelegramRoundVideoDialog> {
+  final RTCVideoRenderer _renderer = RTCVideoRenderer();
+  MediaStream? _stream;
+  MediaRecorder? _recorder;
+  Timer? _timer;
+  int _seconds = 0;
+  bool _isFront = true;
+  bool _ready = false;
+  bool _stopping = false;
+  String? _filePath;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _initCamera();
+  }
+
+  Future<void> _initCamera() async {
+    try {
+      await _renderer.initialize();
+      final stream = await navigator.mediaDevices.getUserMedia({
+        'audio': true,
+        'video': {
+          'facingMode': 'user',
+          'width': {'ideal': 480},
+          'height': {'ideal': 480},
+          'frameRate': {'ideal': 30},
+        },
+      });
+      if (!mounted) {
+        for (final t in stream.getTracks()) {
+          t.stop();
+        }
+        return;
+      }
+      _stream = stream;
+      _renderer.srcObject = stream;
+
+      // Start real file recording when supported by platform
+      try {
+        final dir = await getTemporaryDirectory();
+        final outPath = '${dir.path}${Platform.pathSeparator}duo_round_${DateTime.now().millisecondsSinceEpoch}.mp4';
+        final rec = MediaRecorder();
+        final videoTracks = stream.getVideoTracks();
+        if (videoTracks.isNotEmpty) {
+          await rec.start(outPath, videoTrack: videoTracks.first, audioChannel: RecorderAudioChannel.INPUT);
+          _recorder = rec;
+          _filePath = outPath;
+        }
+      } catch (_) {
+        // Desktop platforms without WebRTC MediaRecorder still show live circular preview
+      }
+
+      if (!mounted) return;
+      setState(() => _ready = true);
+      _timer = Timer.periodic(const Duration(seconds: 1), (_) {
+        if (!mounted) return;
+        setState(() => _seconds++);
+        if (_seconds >= 60) _finishAndSend();
+      });
+    } catch (e) {
+      if (mounted) {
+        setState(() => _error = widget.isFa ? 'دوربین در دسترس نیست ($e)' : 'Camera unavailable ($e)');
+      }
+    }
+  }
+
+  Future<void> _flipCamera() async {
+    final tracks = _stream?.getVideoTracks() ?? [];
+    if (tracks.isEmpty) return;
+    try {
+      await Helper.switchCamera(tracks.first);
+      if (mounted) setState(() => _isFront = !_isFront);
+    } catch (_) {}
+  }
+
+  Future<void> _cleanup() async {
+    _timer?.cancel();
+    if (_recorder != null) {
+      try {
+        await _recorder!.stop();
+      } catch (_) {}
+      _recorder = null;
+    }
+    if (_stream != null) {
+      for (final t in _stream!.getTracks()) {
+        try {
+          await t.stop();
+        } catch (_) {}
+      }
+      await _stream!.dispose();
+      _stream = null;
+    }
+  }
+
+  Future<void> _finishAndSend() async {
+    if (_stopping) return;
+    _stopping = true;
+    final dur = _seconds.clamp(1, 60);
+    await _cleanup();
+    if (mounted) {
+      Navigator.of(context).pop((path: _filePath, durationSec: dur));
+    }
+  }
+
+  Future<void> _cancel() async {
+    if (_stopping) return;
+    _stopping = true;
+    await _cleanup();
+    if (mounted) {
+      Navigator.of(context).pop();
+    }
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    _stream?.getTracks().forEach((t) => t.stop());
+    _stream?.dispose();
+    _renderer.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isFa = widget.isFa;
+    final progress = (_seconds / 60.0).clamp(0.0, 1.0);
+
+    return Material(
+      color: Colors.transparent,
+      child: SafeArea(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            // Live Recording Timer Pill
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+              decoration: BoxDecoration(
+                color: Colors.black.withValues(alpha: 0.65),
+                borderRadius: BorderRadius.circular(99),
+                border: Border.all(color: Colors.white24),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 8,
+                    height: 8,
+                    decoration: const BoxDecoration(color: DuoColors.crimson, shape: BoxShape.circle),
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    '0:${_seconds.toString().padLeft(2, '0')} / 1:00',
+                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 13),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 24),
+
+            // Telegram-style 260x260 Live Circular Camera Preview + Progress Ring
+            SizedBox(
+              width: 274,
+              height: 274,
+              child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  SizedBox(
+                    width: 274,
+                    height: 274,
+                    child: CircularProgressIndicator(
+                      value: _ready ? progress : null,
+                      strokeWidth: 4,
+                      backgroundColor: Colors.white12,
+                      valueColor: const AlwaysStoppedAnimation<Color>(Colors.white),
+                    ),
+                  ),
+                  ClipOval(
+                    child: Container(
+                      width: 258,
+                      height: 258,
+                      color: const Color(0xFF111114),
+                      child: _error != null
+                          ? Center(
+                              child: Padding(
+                                padding: const EdgeInsets.all(20),
+                                child: Text(
+                                  _error!,
+                                  textAlign: TextAlign.center,
+                                  style: const TextStyle(color: Colors.white70, fontSize: 12.5),
+                                ),
+                              ),
+                            )
+                          : (_ready
+                              ? RTCVideoView(
+                                  _renderer,
+                                  mirror: _isFront,
+                                  objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover,
+                                )
+                              : const Center(child: CircularProgressIndicator(color: Colors.white))),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 32),
+
+            // Telegram-style Bottom Controls: Cancel | Flip Camera | Send
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                IconButton.filledTonal(
+                  style: IconButton.styleFrom(
+                    backgroundColor: Colors.white12,
+                    foregroundColor: DuoColors.crimson,
+                    fixedSize: const Size(52, 52),
+                  ),
+                  tooltip: isFa ? 'لغو' : 'Cancel',
+                  icon: const Icon(Icons.delete_outline_rounded, size: 24),
+                  onPressed: _cancel,
+                ),
+                const SizedBox(width: 22),
+                IconButton.filledTonal(
+                  style: IconButton.styleFrom(
+                    backgroundColor: Colors.white12,
+                    foregroundColor: Colors.white,
+                    fixedSize: const Size(52, 52),
+                  ),
+                  tooltip: isFa ? 'چرخش دوربین' : 'Flip Camera',
+                  icon: const Icon(Icons.cameraswitch_rounded, size: 24),
+                  onPressed: _flipCamera,
+                ),
+                const SizedBox(width: 22),
+                IconButton.filled(
+                  style: IconButton.styleFrom(
+                    backgroundColor: Colors.white,
+                    foregroundColor: Colors.black,
+                    fixedSize: const Size(58, 58),
+                  ),
+                  tooltip: isFa ? 'ارسال ویدیوی دایره‌ای' : 'Send Video Note',
+                  icon: const Icon(Icons.arrow_upward_rounded, size: 26),
+                  onPressed: _ready ? _finishAndSend : null,
+                ),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }

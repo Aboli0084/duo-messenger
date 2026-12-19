@@ -583,7 +583,7 @@ class DuoStore extends ChangeNotifier {
 
   void _startLiveSync() {
     _liveSyncTimer?.cancel();
-    _liveSyncTimer = Timer.periodic(const Duration(seconds: 5), (_) => _pollCloudSync());
+    _liveSyncTimer = Timer.periodic(const Duration(milliseconds: 2500), (_) => _pollCloudSync());
   }
 
   Future<void> _pollCloudSync() async {
@@ -1013,16 +1013,16 @@ class DuoStore extends ChangeNotifier {
     DateTime? scheduledFor,
   }) {
     final now = DateTime.now();
-    final state = isOfflineMode
+    final initialState = isOfflineMode
         ? MessageState.queuedLocally
-        : (isP2PConnected ? MessageState.delivered : MessageState.sent);
+        : (activeIdToken != null && userUid.isNotEmpty ? MessageState.sending : MessageState.sent);
 
     final msgId = 'm-${now.microsecondsSinceEpoch}';
     messages.add(ChatMessageItem(
       id: msgId,
       senderUid: 'me',
       type: type,
-      state: state,
+      state: initialState,
       text: text,
       replyToId: replyToId,
       replyPreview: replyPreview,
@@ -1036,22 +1036,66 @@ class DuoStore extends ChangeNotifier {
       disappearsAt: disappearingSeconds != null ? now.add(Duration(seconds: disappearingSeconds!)) : null,
       createdAt: now,
     ));
-    if (activeIdToken != null && activePairId.isNotEmpty && userUid.isNotEmpty) {
-      discoverService.pushLiveMessage(
-        idToken: activeIdToken!,
-        pairId: activePairId,
-        msg: LiveRemoteMessage(
-          id: msgId,
-          senderUid: userUid,
-          type: type.name,
-          bodyB64: base64Encode(utf8.encode(text)),
-          createdAtMs: now.millisecondsSinceEpoch,
-        ),
-      );
-    }
     chatDraft = '';
     _persist();
     notifyListeners();
+
+    if (!isOfflineMode && activeIdToken != null && userUid.isNotEmpty) {
+      _pushMessageWithRetry(
+        msgId: msgId,
+        type: type,
+        text: text,
+        createdAtMs: now.millisecondsSinceEpoch,
+      );
+    }
+  }
+
+  Future<void> _pushMessageWithRetry({
+    required String msgId,
+    required MessageType type,
+    required String text,
+    required int createdAtMs,
+  }) async {
+    if (activePairId.isEmpty && activeIdToken != null && userUid.isNotEmpty) {
+      final pair = await discoverService.fetchActiveLivePair(idToken: activeIdToken!, myUid: userUid);
+      if (pair != null && pair.status == 'active') {
+        activePairId = pair.pairId;
+        partnerUid = pair.partnerUidFor(userUid);
+      }
+    }
+    if (activePairId.isEmpty || activeIdToken == null) return;
+
+    final remoteMsg = LiveRemoteMessage(
+      id: msgId,
+      senderUid: userUid,
+      type: type.name,
+      bodyB64: base64Encode(utf8.encode(text)),
+      createdAtMs: createdAtMs,
+    );
+
+    var ok = await discoverService.pushLiveMessage(
+      idToken: activeIdToken!,
+      pairId: activePairId,
+      msg: remoteMsg,
+    );
+    if (!ok && activeRefreshToken != null && activeRefreshToken!.isNotEmpty) {
+      final fresh = await authService.refreshIdToken(activeRefreshToken!);
+      if (fresh != null) {
+        activeIdToken = fresh;
+        ok = await discoverService.pushLiveMessage(
+          idToken: activeIdToken!,
+          pairId: activePairId,
+          msg: remoteMsg,
+        );
+      }
+    }
+
+    final idx = messages.indexWhere((m) => m.id == msgId);
+    if (idx >= 0) {
+      messages[idx] = messages[idx].copyWith(state: ok ? MessageState.delivered : MessageState.queuedLocally);
+      await _persist();
+      notifyListeners();
+    }
   }
 
   void consumeViewOnce(String id) {
