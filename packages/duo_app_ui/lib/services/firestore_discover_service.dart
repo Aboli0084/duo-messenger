@@ -13,6 +13,7 @@ class RealDiscoverUser {
   final List<String> languages;
   final List<String> interests;
   final bool hidden;
+  final String inviteCode;
 
   const RealDiscoverUser({
     required this.uid,
@@ -26,16 +27,63 @@ class RealDiscoverUser {
     required this.languages,
     required this.interests,
     this.hidden = false,
+    this.inviteCode = '',
   });
 }
 
-/// Real Cloud Firestore REST client for `public_profiles` (strictly zero email/phone/exactLocation).
-/// Eliminates all hardcoded demo users and fetches genuine registered DUO accounts.
+class LivePairRecord {
+  final String pairId;
+  final String partnerA;
+  final String partnerB;
+  final String partnerAName;
+  final String partnerBName;
+  final String status;
+
+  const LivePairRecord({
+    required this.pairId,
+    required this.partnerA,
+    required this.partnerB,
+    required this.partnerAName,
+    required this.partnerBName,
+    required this.status,
+  });
+
+  String partnerNameFor(String myUid) => myUid == partnerA ? partnerBName : partnerAName;
+  String partnerUidFor(String myUid) => myUid == partnerA ? partnerB : partnerA;
+}
+
+class LiveRemoteMessage {
+  final String id;
+  final String senderUid;
+  final String type;
+  final String bodyB64; // Opaque encoded/encrypted payload
+  final int createdAtMs;
+
+  const LiveRemoteMessage({
+    required this.id,
+    required this.senderUid,
+    required this.type,
+    required this.bodyB64,
+    required this.createdAtMs,
+  });
+}
+
+/// Real Cloud Firestore REST client for:
+/// 1) `public_profiles` (real Discover users, zero PII, zero demo users)
+/// 2) `pair_codes` (personal invite code resolution)
+/// 3) `live_pairs` & `live_pairs/{id}/messages` (real 2-device pairing & live message sync)
 class FirestoreDiscoverService {
   final String projectId;
   const FirestoreDiscoverService({required this.projectId});
 
   String get _base => 'https://firestore.googleapis.com/v1/projects/$projectId/databases/(default)/documents';
+
+  static String sanitizeUsername(String raw, String uid) {
+    final cleaned = raw.replaceAll(RegExp(r'[^a-zA-Z0-9_.-]'), '');
+    if (cleaned.length >= 3) return cleaned.substring(0, cleaned.length.clamp(3, 30));
+    final suffix = uid.length >= 6 ? uid.substring(0, 6) : 'member';
+    return 'duo_$suffix';
+  }
 
   /// Publishes or updates the authenticated user's public Discover profile in Firestore.
   Future<bool> upsertPublicProfile({
@@ -45,36 +93,41 @@ class FirestoreDiscoverService {
     if (projectId.isEmpty || idToken.isEmpty || profile.uid.isEmpty) return false;
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
     try {
+      final safeUsername = sanitizeUsername(profile.username, profile.uid);
+      final safeName = profile.displayName.trim().isEmpty ? 'DUO User' : profile.displayName.trim();
       final uri = Uri.parse('$_base/public_profiles/${profile.uid}');
       final req = await client.patchUrl(uri);
       req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $idToken');
       req.headers.contentType = ContentType.json;
 
-      final doc = {
-        'fields': {
-          'uid': {'stringValue': profile.uid},
-          'displayName': {'stringValue': profile.displayName},
-          'username': {'stringValue': profile.username},
-          'gender': {'stringValue': profile.gender},
-          'lookingFor': {'stringValue': profile.lookingFor},
-          'age': {'integerValue': profile.age.toString()},
-          'approxCity': {'stringValue': profile.approxCity},
-          'bio': {'stringValue': profile.bio},
-          'hidden': {'booleanValue': profile.hidden},
-          'languages': {
-            'arrayValue': {
-              'values': profile.languages.map((e) => {'stringValue': e}).toList(),
-            },
+      final fields = <String, dynamic>{
+        'uid': {'stringValue': profile.uid},
+        'displayName': {'stringValue': safeName},
+        'username': {'stringValue': safeUsername},
+        'gender': {'stringValue': profile.gender == 'female' ? 'female' : 'male'},
+        'lookingFor': {'stringValue': profile.lookingFor},
+        'age': {'integerValue': profile.age.clamp(18, 120).toString()},
+        'approxCity': {'stringValue': profile.approxCity},
+        'bio': {'stringValue': profile.bio},
+        'hidden': {'booleanValue': profile.hidden},
+        'languages': {
+          'arrayValue': {
+            'values': (profile.languages.isEmpty ? ['فارسی'] : profile.languages)
+                .map((e) => {'stringValue': e})
+                .toList(),
           },
-          'interests': {
-            'arrayValue': {
-              'values': profile.interests.map((e) => {'stringValue': e}).toList(),
-            },
+        },
+        'interests': {
+          'arrayValue': {
+            'values': profile.interests.map((e) => {'stringValue': e}).toList(),
           },
         },
       };
+      if (profile.inviteCode.isNotEmpty) {
+        fields['inviteCode'] = {'stringValue': profile.inviteCode};
+      }
 
-      req.write(jsonEncode(doc));
+      req.write(jsonEncode({'fields': fields}));
       final res = await req.close();
       await res.drain<void>();
       return res.statusCode >= 200 && res.statusCode < 300;
@@ -85,8 +138,277 @@ class FirestoreDiscoverService {
     }
   }
 
+  /// Registers the user's personal invite code in `pair_codes/{code}` so their partner can connect directly.
+  Future<bool> publishPairCode({
+    required String idToken,
+    required String code,
+    required String uid,
+    required String displayName,
+  }) async {
+    if (projectId.isEmpty || idToken.isEmpty || code.isEmpty || uid.isEmpty) return false;
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 12);
+    try {
+      final uri = Uri.parse('$_base/pair_codes/$code');
+      final req = await client.patchUrl(uri);
+      req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $idToken');
+      req.headers.contentType = ContentType.json;
+      req.write(jsonEncode({
+        'fields': {
+          'code': {'stringValue': code},
+          'uid': {'stringValue': uid},
+          'displayName': {'stringValue': displayName.isEmpty ? 'DUO Partner' : displayName},
+        },
+      }));
+      final res = await req.close();
+      await res.drain<void>();
+      return res.statusCode >= 200 && res.statusCode < 300;
+    } catch (_) {
+      return false;
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  /// Looks up a partner's personal invite code in `pair_codes/{code}`.
+  Future<({String uid, String displayName})?> lookupPairCode({
+    required String idToken,
+    required String code,
+  }) async {
+    if (projectId.isEmpty || idToken.isEmpty || code.isEmpty) return null;
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 12);
+    try {
+      final uri = Uri.parse('$_base/pair_codes/$code');
+      final req = await client.getUrl(uri);
+      req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $idToken');
+      final res = await req.close();
+      if (res.statusCode < 200 || res.statusCode >= 300) return null;
+      final text = await res.transform(utf8.decoder).join();
+      final fields = (jsonDecode(text) as Map<String, dynamic>)['fields'] as Map<String, dynamic>? ?? {};
+      final uid = _str(fields, 'uid');
+      final name = _str(fields, 'displayName', fallback: 'Partner');
+      if (uid.isEmpty) return null;
+      return (uid: uid, displayName: name);
+    } catch (_) {
+      return null;
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  /// Creates a real shared 1-to-1 pair record in Firestore `live_pairs/{pairId}` visible to BOTH devices.
+  Future<LivePairRecord?> createLivePair({
+    required String idToken,
+    required String myUid,
+    required String myName,
+    required String partnerUid,
+    required String partnerName,
+  }) async {
+    if (projectId.isEmpty || idToken.isEmpty || myUid.isEmpty || partnerUid.isEmpty) return null;
+    final sorted = [myUid, partnerUid]..sort();
+    final pairId = '${sorted[0]}_${sorted[1]}';
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 12);
+    try {
+      final uri = Uri.parse('$_base/live_pairs/$pairId');
+      final req = await client.patchUrl(uri);
+      req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $idToken');
+      req.headers.contentType = ContentType.json;
+      req.write(jsonEncode({
+        'fields': {
+          'pairId': {'stringValue': pairId},
+          'partnerA': {'stringValue': myUid},
+          'partnerB': {'stringValue': partnerUid},
+          'partnerAName': {'stringValue': myName.isEmpty ? 'DUO User' : myName},
+          'partnerBName': {'stringValue': partnerName.isEmpty ? 'DUO Partner' : partnerName},
+          'status': {'stringValue': 'active'},
+        },
+      }));
+      final res = await req.close();
+      await res.drain<void>();
+      if (res.statusCode < 200 || res.statusCode >= 300) return null;
+      return LivePairRecord(
+        pairId: pairId,
+        partnerA: myUid,
+        partnerB: partnerUid,
+        partnerAName: myName,
+        partnerBName: partnerName,
+        status: 'active',
+      );
+    } catch (_) {
+      return null;
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  /// Checks Firestore `live_pairs` to see if the other device connected to this user!
+  Future<LivePairRecord?> fetchActiveLivePair({
+    required String idToken,
+    required String myUid,
+  }) async {
+    if (projectId.isEmpty || idToken.isEmpty || myUid.isEmpty) return null;
+    for (final field in ['partnerA', 'partnerB']) {
+      final found = await _queryPairByField(idToken: idToken, field: field, uid: myUid);
+      if (found != null) return found;
+    }
+    return null;
+  }
+
+  Future<LivePairRecord?> _queryPairByField({
+    required String idToken,
+    required String field,
+    required String uid,
+  }) async {
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 10);
+    try {
+      final uri = Uri.parse('$_base:runQuery');
+      final req = await client.postUrl(uri);
+      req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $idToken');
+      req.headers.contentType = ContentType.json;
+      req.write(jsonEncode({
+        'structuredQuery': {
+          'from': [
+            {'collectionId': 'live_pairs'},
+          ],
+          'where': {
+            'compositeFilter': {
+              'op': 'AND',
+              'filters': [
+                {
+                  'fieldFilter': {
+                    'field': {'fieldPath': field},
+                    'op': 'EQUAL',
+                    'value': {'stringValue': uid},
+                  },
+                },
+                {
+                  'fieldFilter': {
+                    'field': {'fieldPath': 'status'},
+                    'op': 'EQUAL',
+                    'value': {'stringValue': 'active'},
+                  },
+                },
+              ],
+            },
+          },
+          'limit': 1,
+        },
+      }));
+      final res = await req.close();
+      if (res.statusCode < 200 || res.statusCode >= 300) return null;
+      final rows = jsonDecode(await res.transform(utf8.decoder).join()) as List<dynamic>;
+      for (final item in rows) {
+        final doc = (item as Map<String, dynamic>)['document'] as Map<String, dynamic>?;
+        if (doc == null) continue;
+        final f = doc['fields'] as Map<String, dynamic>? ?? {};
+        return LivePairRecord(
+          pairId: _str(f, 'pairId'),
+          partnerA: _str(f, 'partnerA'),
+          partnerB: _str(f, 'partnerB'),
+          partnerAName: _str(f, 'partnerAName', fallback: 'Partner'),
+          partnerBName: _str(f, 'partnerBName', fallback: 'Partner'),
+          status: _str(f, 'status', fallback: 'active'),
+        );
+      }
+      return null;
+    } catch (_) {
+      return null;
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  Future<void> markLivePairUnpaired({required String idToken, required String pairId}) async {
+    if (projectId.isEmpty || idToken.isEmpty || pairId.isEmpty) return;
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 10);
+    try {
+      final uri = Uri.parse('$_base/live_pairs/$pairId?updateMask.fieldPaths=status');
+      final req = await client.patchUrl(uri);
+      req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $idToken');
+      req.headers.contentType = ContentType.json;
+      req.write(jsonEncode({
+        'fields': {
+          'status': {'stringValue': 'unpaired'},
+        },
+      }));
+      final res = await req.close();
+      await res.drain<void>();
+    } catch (_) {
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  /// Sends an opaque encoded message to `live_pairs/{pairId}/messages/{msgId}` for real 2-device delivery.
+  Future<bool> pushLiveMessage({
+    required String idToken,
+    required String pairId,
+    required LiveRemoteMessage msg,
+  }) async {
+    if (projectId.isEmpty || idToken.isEmpty || pairId.isEmpty) return false;
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 10);
+    try {
+      final uri = Uri.parse('$_base/live_pairs/$pairId/messages/${msg.id}');
+      final req = await client.patchUrl(uri);
+      req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $idToken');
+      req.headers.contentType = ContentType.json;
+      req.write(jsonEncode({
+        'fields': {
+          'id': {'stringValue': msg.id},
+          'senderUid': {'stringValue': msg.senderUid},
+          'type': {'stringValue': msg.type},
+          'bodyB64': {'stringValue': msg.bodyB64},
+          'createdAtMs': {'integerValue': msg.createdAtMs.toString()},
+        },
+      }));
+      final res = await req.close();
+      await res.drain<void>();
+      return res.statusCode >= 200 && res.statusCode < 300;
+    } catch (_) {
+      return false;
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  /// Pulls live messages for `live_pairs/{pairId}/messages`.
+  Future<List<LiveRemoteMessage>> fetchLiveMessages({
+    required String idToken,
+    required String pairId,
+  }) async {
+    if (projectId.isEmpty || idToken.isEmpty || pairId.isEmpty) return [];
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 10);
+    try {
+      final uri = Uri.parse('$_base/live_pairs/$pairId/messages?pageSize=100');
+      final req = await client.getUrl(uri);
+      req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $idToken');
+      final res = await req.close();
+      if (res.statusCode < 200 || res.statusCode >= 300) return [];
+      final json = jsonDecode(await res.transform(utf8.decoder).join()) as Map<String, dynamic>;
+      final docs = json['documents'] as List<dynamic>? ?? [];
+      final out = <LiveRemoteMessage>[];
+      for (final d in docs) {
+        final f = (d as Map<String, dynamic>)['fields'] as Map<String, dynamic>? ?? {};
+        final id = _str(f, 'id');
+        if (id.isEmpty) continue;
+        out.add(LiveRemoteMessage(
+          id: id,
+          senderUid: _str(f, 'senderUid'),
+          type: _str(f, 'type', fallback: 'text'),
+          bodyB64: _str(f, 'bodyB64'),
+          createdAtMs: int.tryParse((f['createdAtMs'] as Map<String, dynamic>?)?['integerValue']?.toString() ?? '') ?? 0,
+        ));
+      }
+      out.sort((a, b) => a.createdAtMs.compareTo(b.createdAtMs));
+      return out;
+    } catch (_) {
+      return [];
+    } finally {
+      client.close(force: true);
+    }
+  }
+
   /// Fetches real registered Discover profiles from Firestore `public_profiles`
-  /// using `:runQuery` with `hidden == false` and `limit <= 50` to satisfy strict Security Rules.
+  /// using `:runQuery` with `hidden == false` and `limit <= 50`.
   Future<List<RealDiscoverUser>> fetchPublicProfiles({
     required String idToken,
     required String excludeUid,
@@ -115,13 +437,11 @@ class FirestoreDiscoverService {
       }));
       final res = await req.close();
       if (res.statusCode < 200 || res.statusCode >= 300) return [];
-      final text = await res.transform(utf8.decoder).join();
-      final rows = jsonDecode(text) as List<dynamic>;
+      final rows = jsonDecode(await res.transform(utf8.decoder).join()) as List<dynamic>;
 
       final results = <RealDiscoverUser>[];
       for (final item in rows) {
-        final map = item as Map<String, dynamic>;
-        final doc = map['document'] as Map<String, dynamic>?;
+        final doc = (item as Map<String, dynamic>)['document'] as Map<String, dynamic>?;
         if (doc == null) continue;
         final fields = doc['fields'] as Map<String, dynamic>? ?? {};
         final uid = _str(fields, 'uid');
@@ -141,6 +461,7 @@ class FirestoreDiscoverService {
           languages: _strList(fields, 'languages'),
           interests: _strList(fields, 'interests'),
           hidden: false,
+          inviteCode: _str(fields, 'inviteCode'),
         ));
       }
       return results;

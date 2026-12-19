@@ -29,6 +29,7 @@ class _AuthOnboardingScreenState extends State<AuthOnboardingScreen> {
   bool _bilateralConsent = false;
   bool _loading = false;
   String? _pendingIdToken;
+  String? _pendingRefreshToken;
   String? _pendingUid;
   String? _error;
   String? _info;
@@ -82,13 +83,17 @@ class _AuthOnboardingScreenState extends State<AuthOnboardingScreen> {
     }
 
     _pendingIdToken = res.idToken;
+    _pendingRefreshToken = res.refreshToken;
     _pendingUid = res.localId;
     store.activeIdToken = res.idToken;
+    store.activeRefreshToken = res.refreshToken;
 
     if (res.emailVerified) {
       setState(() => _loading = false);
       store.completeSignIn(
         uid: res.localId,
+        idToken: res.idToken,
+        refreshToken: res.refreshToken,
         name: _nameCtrl.text.trim().isEmpty ? email.split('@').first : _nameCtrl.text.trim(),
         email: email,
         handle: _handleCtrl.text.trim().isEmpty ? email.split('@').first : _handleCtrl.text.trim(),
@@ -135,8 +140,15 @@ class _AuthOnboardingScreenState extends State<AuthOnboardingScreen> {
       return;
     }
 
+    // Refresh Firebase JWT so `email_verified: true` is baked into the token for Firestore Security Rules!
+    final freshToken = (_pendingRefreshToken != null && _pendingRefreshToken!.isNotEmpty)
+        ? (await store.authService.refreshIdToken(_pendingRefreshToken!) ?? _pendingIdToken)
+        : _pendingIdToken;
+
     store.completeSignIn(
       uid: _pendingUid,
+      idToken: freshToken,
+      refreshToken: _pendingRefreshToken,
       name: _nameCtrl.text.trim().isEmpty ? _emailCtrl.text.trim().split('@').first : _nameCtrl.text.trim(),
       email: _emailCtrl.text.trim(),
       handle: _handleCtrl.text.trim().isEmpty ? _emailCtrl.text.trim().split('@').first : _handleCtrl.text.trim(),

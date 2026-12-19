@@ -130,6 +130,31 @@ class FirebaseAuthService {
     }
   }
 
+  /// Exchanges a Firebase refreshToken for a fresh idToken (critical after email verification
+  /// so the JWT contains `email_verified: true` for Firestore Security Rules).
+  Future<String?> refreshIdToken(String refreshToken) async {
+    if (!isConfigured || refreshToken.isEmpty) return null;
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
+    try {
+      final uri = Uri.parse('https://securetoken.googleapis.com/v1/token?key=$apiKey');
+      final req = await client.postUrl(uri);
+      req.headers.contentType = ContentType.json;
+      req.write(jsonEncode({
+        'grant_type': 'refresh_token',
+        'refresh_token': refreshToken,
+      }));
+      final res = await req.close();
+      if (res.statusCode < 200 || res.statusCode >= 300) return null;
+      final text = await res.transform(utf8.decoder).join();
+      final data = jsonDecode(text) as Map<String, dynamic>;
+      return data['id_token'] as String?;
+    } catch (_) {
+      return null;
+    } finally {
+      client.close(force: true);
+    }
+  }
+
   Future<String?> sendPasswordReset(String email) async {
     if (!isConfigured) return 'NOT_CONFIGURED';
     try {

@@ -322,20 +322,21 @@ class _MessengerScreenState extends State<MessengerScreen> {
           ? const Color(0xFF070B14)
           : (store.chatCanvasTheme == 'graphite' ? const Color(0xFF0E0F12) : null),
       appBar: AppBar(
-        toolbarHeight: 68,
-        titleSpacing: 14,
+        toolbarHeight: 62,
+        titleSpacing: 16,
         title: Row(
           children: [
             DuoAvatar(
               name: store.partnerDisplayName.isEmpty ? 'P' : store.partnerDisplayName,
-              size: 42,
+              size: 38,
               showOnlineDot: true,
               isOnline: !store.isOfflineMode,
             ),
-            const SizedBox(width: 12),
+            const SizedBox(width: 11),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
                 children: [
                   Text(
                     store.partnerDisplayName.isEmpty ? (isFa ? 'پارتنر شما' : 'Your Partner') : store.partnerDisplayName,
@@ -343,7 +344,7 @@ class _MessengerScreenState extends State<MessengerScreen> {
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700),
                   ),
-                  const SizedBox(height: 3),
+                  const SizedBox(height: 2),
                   DuoTransportPill(
                     label: transportLabel,
                     isP2P: store.isP2PConnected && !store.isOfflineMode,
@@ -357,44 +358,40 @@ class _MessengerScreenState extends State<MessengerScreen> {
         ),
         actions: [
           IconButton(
-            tooltip: isFa ? 'لمس هم‌زمان (Pulse)' : 'Silent Pulse',
-            icon: Icon(Icons.touch_app_outlined, color: _pulseGlow ? DuoColors.rose : null),
-            onPressed: _triggerSilentPulse,
-          ),
-          IconButton(
-            tooltip: isFa ? 'جستجو در پیام‌ها' : 'Search Messages',
-            icon: Icon(_searchOpen ? Icons.close_rounded : Icons.search_rounded),
-            onPressed: () => setState(() {
-              _searchOpen = !_searchOpen;
-              if (!_searchOpen) _searchQuery = '';
-            }),
-          ),
-          IconButton(
-            tooltip: isFa ? 'تماس صوتی امن' : 'Voice Call',
-            icon: const Icon(Icons.call_outlined),
+            tooltip: isFa ? 'تماس صوتی' : 'Voice Call',
+            icon: const Icon(Icons.call_outlined, size: 21),
             onPressed: () => Navigator.of(context).push(
               MaterialPageRoute(builder: (_) => DuoCallScreen(store: store, isVideo: false)),
             ),
           ),
-          IconButton(
-            tooltip: isFa ? 'تماس تصویری امن (720p)' : 'Video Call (720p)',
-            icon: const Icon(Icons.videocam_outlined),
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute(builder: (_) => DuoCallScreen(store: store, isVideo: true)),
-            ),
-          ),
           PopupMenuButton<String>(
+            icon: const Icon(Icons.more_vert_rounded, size: 21),
             onSelected: (v) {
+              if (v == 'video') {
+                Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => DuoCallScreen(store: store, isVideo: true)),
+                );
+              }
+              if (v == 'search') {
+                setState(() {
+                  _searchOpen = !_searchOpen;
+                  if (!_searchOpen) _searchQuery = '';
+                });
+              }
+              if (v == 'pulse') _triggerSilentPulse();
               if (v == 'disappear') _showDisappearingSheet();
               if (v == 'safety') _showSafetyFingerprintDialog();
               if (v == 'clear') store.clearChat();
               if (v == 'inspector' && widget.onToggleInspector != null) widget.onToggleInspector!();
             },
             itemBuilder: (_) => [
-              PopupMenuItem(value: 'safety', child: Text(isFa ? 'تایید کلید E2EE (QR)' : 'Verify E2EE Safety Number')),
+              PopupMenuItem(value: 'video', child: Text(isFa ? 'تماس تصویری' : 'Video Call')),
+              PopupMenuItem(value: 'search', child: Text(isFa ? 'جستجو در گفتگو' : 'Search Chat')),
+              PopupMenuItem(value: 'pulse', child: Text(isFa ? 'لمس هم‌زمان (Pulse)' : 'Silent Pulse')),
+              PopupMenuItem(value: 'safety', child: Text(isFa ? 'تایید کلید E2EE (QR)' : 'Verify E2EE QR')),
               PopupMenuItem(value: 'disappear', child: Text(isFa ? 'پیام‌های ناپدیدشونده' : 'Disappearing Messages')),
               if (widget.onToggleInspector != null)
-                PopupMenuItem(value: 'inspector', child: Text(isFa ? 'پنل جزئیات گفتگو' : 'Toggle Inspector')),
+                PopupMenuItem(value: 'inspector', child: Text(isFa ? 'پنل جزئیات' : 'Toggle Inspector')),
               PopupMenuItem(
                 value: 'clear',
                 child: Text(isFa ? 'پاکسازی گفتگو' : 'Clear Chat', style: const TextStyle(color: DuoColors.crimson)),

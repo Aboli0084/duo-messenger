@@ -1,9 +1,9 @@
 library design_system;
 
 import 'dart:io';
-import 'dart:math' as math;
 import 'dart:ui';
 import 'package:flutter/material.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 
 /// DUO v4.0 Anti-AI Monochrome Luxury Palette — Aligned with WARP & DUO Monogram.
 /// Pure OLED Black (#000000) + Graphite Surfaces + Stark White (#FFFFFF) primary controls.
@@ -546,7 +546,7 @@ class DuoChatPatternPainter extends CustomPainter {
   bool shouldRepaint(covariant DuoChatPatternPainter oldDelegate) => oldDelegate.isDark != isDark;
 }
 
-/// Crisp QR Matrix widget.
+/// Real ISO-18004 Scannable QR Code widget (powered by qr_flutter).
 class DuoQrMatrix extends StatelessWidget {
   final String data;
   final double size;
@@ -558,69 +558,19 @@ class DuoQrMatrix extends StatelessWidget {
     return Container(
       width: size,
       height: size,
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(18),
       ),
-      child: CustomPaint(painter: _QrPainter(data)),
+      child: QrImageView(
+        data: data.isEmpty ? 'DUO' : data,
+        version: QrVersions.auto,
+        size: size - 20,
+        backgroundColor: Colors.white,
+        eyeStyle: const QrEyeStyle(eyeShape: QrEyeShape.square, color: Colors.black),
+        dataModuleStyle: const QrDataModuleStyle(dataModuleShape: QrDataModuleShape.square, color: Colors.black),
+      ),
     );
   }
-}
-
-class _QrPainter extends CustomPainter {
-  final String data;
-  _QrPainter(this.data);
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    const grid = 21;
-    final cell = size.width / grid;
-    final paint = Paint()..color = const Color(0xFF000000);
-    final seed = data.codeUnits.fold<int>(17, (a, b) => (a * 31 + b) & 0x7fffffff);
-    final rng = math.Random(seed);
-
-    bool isFinder(int r, int c) =>
-        (r < 7 && c < 7) || (r < 7 && c >= grid - 7) || (r >= grid - 7 && c < 7);
-
-    void drawFinder(int r0, int c0) {
-      for (int r = 0; r < 7; r++) {
-        for (int c = 0; c < 7; c++) {
-          final border = r == 0 || r == 6 || c == 0 || c == 6;
-          final core = r >= 2 && r <= 4 && c >= 2 && c <= 4;
-          if (border || core) {
-            canvas.drawRRect(
-              RRect.fromRectAndRadius(
-                Rect.fromLTWH((c0 + c) * cell, (r0 + r) * cell, cell * 0.92, cell * 0.92),
-                const Radius.circular(1.5),
-              ),
-              paint,
-            );
-          }
-        }
-      }
-    }
-
-    drawFinder(0, 0);
-    drawFinder(0, grid - 7);
-    drawFinder(grid - 7, 0);
-
-    for (int r = 0; r < grid; r++) {
-      for (int c = 0; c < grid; c++) {
-        if (isFinder(r, c)) continue;
-        if (rng.nextBool()) {
-          canvas.drawRRect(
-            RRect.fromRectAndRadius(
-              Rect.fromLTWH(c * cell, r * cell, cell * 0.86, cell * 0.86),
-              const Radius.circular(1.5),
-            ),
-            paint,
-          );
-        }
-      }
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _QrPainter oldDelegate) => oldDelegate.data != data;
 }

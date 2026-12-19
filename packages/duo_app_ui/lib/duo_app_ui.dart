@@ -29,15 +29,29 @@ class _DuoApplicationState extends State<DuoApplication> {
   final DuoStore _store = DuoStore();
   int _navIndex = 0;
   bool _showInspector = false;
+  bool _wasPaired = false;
 
   @override
   void initState() {
     super.initState();
+    _store.addListener(_onStoreChanged);
     _store.initialize();
+  }
+
+  void _onStoreChanged() {
+    if (!_wasPaired && _store.hasActivePartner) {
+      _wasPaired = true;
+      if (mounted && _navIndex != 0) {
+        setState(() => _navIndex = 0);
+      }
+    } else if (_wasPaired && !_store.hasActivePartner) {
+      _wasPaired = false;
+    }
   }
 
   @override
   void dispose() {
+    _store.removeListener(_onStoreChanged);
     _store.dispose();
     super.dispose();
   }
@@ -118,7 +132,12 @@ class _DuoApplicationState extends State<DuoApplication> {
           ];
 
     return Scaffold(
-      body: IndexedStack(index: safeIdx, children: pages),
+      body: Column(
+        children: [
+          _buildConnectionNoticeBanner(context),
+          Expanded(child: IndexedStack(index: safeIdx, children: pages)),
+        ],
+      ),
       bottomNavigationBar: Container(
         decoration: BoxDecoration(
           color: isDark ? Colors.black : Colors.white,
@@ -339,7 +358,12 @@ class _DuoApplicationState extends State<DuoApplication> {
 
           // Pane 3: Main Workspace
           Expanded(
-            child: IndexedStack(index: safeIdx, children: pages),
+            child: Column(
+              children: [
+                _buildConnectionNoticeBanner(context),
+                Expanded(child: IndexedStack(index: safeIdx, children: pages)),
+              ],
+            ),
           ),
 
           // Pane 4: On-Demand Security Inspector (only when partnered & toggled)
@@ -376,6 +400,38 @@ class _DuoApplicationState extends State<DuoApplication> {
             ),
           ],
         ],
+      ),
+    );
+  }
+
+  Widget _buildConnectionNoticeBanner(BuildContext context) {
+    final notice = _store.connectionNotice;
+    if (notice == null || notice.isEmpty) return const SizedBox.shrink();
+    return Material(
+      color: DuoColors.emerald,
+      child: SafeArea(
+        bottom: false,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          child: Row(
+            children: [
+              const Icon(Icons.check_circle_rounded, color: Colors.black, size: 18),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  notice,
+                  style: const TextStyle(color: Colors.black, fontWeight: FontWeight.w700, fontSize: 12.5),
+                ),
+              ),
+              IconButton(
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(),
+                icon: const Icon(Icons.close_rounded, color: Colors.black, size: 18),
+                onPressed: _store.clearConnectionNotice,
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -401,9 +402,18 @@ class DuoStore extends ChangeNotifier {
 
   // Relationship State (One account = One active partner)
   bool hasActivePartner = false;
+  String activePairId = '';
+  String partnerUid = '';
   String partnerDisplayName = '';
   String inviteCode = '';
   String safetyFingerprint = '';
+  String? connectionNotice;
+
+  void clearConnectionNotice() {
+    if (connectionNotice == null) return;
+    connectionNotice = null;
+    notifyListeners();
+  }
 
   String get personalInviteLink => 'https://duo-admin.pages.dev/invite/$inviteCode';
 
@@ -444,6 +454,8 @@ class DuoStore extends ChangeNotifier {
   );
   bool cloudWorkerReachable = false;
   String? activeIdToken;
+  String? activeRefreshToken;
+  Timer? _liveSyncTimer;
   List<RealDiscoverUser> discoverUsers = [];
   bool loadingDiscover = false;
   String lastBackupHash = '';
@@ -516,7 +528,10 @@ class DuoStore extends ChangeNotifier {
         appPin = raw['appPin'] as String?;
         isPinLocked = appPin != null && appPin!.isNotEmpty;
         hasActivePartner = raw['hasActivePartner'] as bool? ?? false;
+        activePairId = raw['activePairId'] as String? ?? '';
+        partnerUid = raw['partnerUid'] as String? ?? '';
         partnerDisplayName = raw['partnerDisplayName'] as String? ?? '';
+        activeRefreshToken = raw['activeRefreshToken'] as String?;
         chatDraft = raw['chatDraft'] as String? ?? '';
         lastBackupHash = raw['lastBackupHash'] as String? ?? '';
         if (raw['lastBackupAt'] != null) {
@@ -553,7 +568,70 @@ class DuoStore extends ChangeNotifier {
     } catch (_) {
       // Fresh local state if file unreadable
     }
+    if (isAuthenticated && activeRefreshToken != null && activeRefreshToken!.isNotEmpty) {
+      final refreshed = await authService.refreshIdToken(activeRefreshToken!);
+      if (refreshed != null) {
+        activeIdToken = refreshed;
+        await syncPublicDiscoverProfile();
+      }
+    }
+    _startLiveSync();
     notifyListeners();
+  }
+
+  void _startLiveSync() {
+    _liveSyncTimer?.cancel();
+    _liveSyncTimer = Timer.periodic(const Duration(seconds: 5), (_) => _pollCloudSync());
+  }
+
+  Future<void> _pollCloudSync() async {
+    if (!isAuthenticated || activeIdToken == null || userUid.isEmpty) return;
+    if (!hasActivePartner) {
+      final pair = await discoverService.fetchActiveLivePair(idToken: activeIdToken!, myUid: userUid);
+      if (pair != null && pair.status == 'active') {
+        hasActivePartner = true;
+        activePairId = pair.pairId;
+        partnerUid = pair.partnerUidFor(userUid);
+        partnerDisplayName = pair.partnerNameFor(userUid);
+        connectionNotice = isFa ? 'متصل شدید به $partnerDisplayName' : 'Connected to $partnerDisplayName';
+        await _persist();
+        await syncPublicDiscoverProfile();
+        notifyListeners();
+      }
+    } else if (activePairId.isNotEmpty) {
+      final remote = await discoverService.fetchLiveMessages(idToken: activeIdToken!, pairId: activePairId);
+      bool changed = false;
+      final existingIds = messages.map((m) => m.id).toSet();
+      for (final rm in remote) {
+        if (existingIds.contains(rm.id)) continue;
+        String decoded = '';
+        try {
+          decoded = utf8.decode(base64Decode(rm.bodyB64));
+        } catch (_) {
+          decoded = rm.bodyB64;
+        }
+        messages.add(ChatMessageItem(
+          id: rm.id,
+          senderUid: rm.senderUid == userUid ? 'me' : 'partner',
+          type: MessageType.values.firstWhere((e) => e.name == rm.type, orElse: () => MessageType.text),
+          state: MessageState.delivered,
+          text: decoded,
+          createdAt: DateTime.fromMillisecondsSinceEpoch(rm.createdAtMs > 0 ? rm.createdAtMs : DateTime.now().millisecondsSinceEpoch),
+        ));
+        changed = true;
+      }
+      if (changed) {
+        messages.sort((a, b) => a.createdAt.compareTo(b.createdAt));
+        await _persist();
+        notifyListeners();
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _liveSyncTimer?.cancel();
+    super.dispose();
   }
 
   Future<void> _ensureCryptoIdentity() async {
@@ -591,7 +669,10 @@ class DuoStore extends ChangeNotifier {
         'userAge': userAge,
         'appPin': appPin,
         'hasActivePartner': hasActivePartner,
+        'activePairId': activePairId,
+        'partnerUid': partnerUid,
         'partnerDisplayName': partnerDisplayName,
+        'activeRefreshToken': activeRefreshToken,
         'chatDraft': chatDraft,
         'lastBackupHash': lastBackupHash,
         'lastBackupAt': lastBackupAt?.millisecondsSinceEpoch,
@@ -613,6 +694,8 @@ class DuoStore extends ChangeNotifier {
   // --- Auth & Pairing ---
   void completeSignIn({
     String? uid,
+    String? idToken,
+    String? refreshToken,
     required String name,
     required String email,
     required String handle,
@@ -623,6 +706,8 @@ class DuoStore extends ChangeNotifier {
     String bio = '',
   }) {
     if (uid != null && uid.isNotEmpty) userUid = uid;
+    if (idToken != null && idToken.isNotEmpty) activeIdToken = idToken;
+    if (refreshToken != null && refreshToken.isNotEmpty) activeRefreshToken = refreshToken;
     userDisplayName = name.trim();
     userEmail = email.trim();
     userHandle = handle.trim().replaceAll('@', '');
@@ -635,7 +720,55 @@ class DuoStore extends ChangeNotifier {
     emailVerified = true;
     _persist();
     syncPublicDiscoverProfile();
+    _startLiveSync();
     notifyListeners();
+  }
+
+  /// Connects directly with a partner using their personal invite code via live Firestore `pair_codes` & `live_pairs`.
+  Future<({bool ok, String message})> connectByInviteCode({
+    required String rawInput,
+    String fallbackName = '',
+  }) async {
+    final code = parseInviteCode(rawInput);
+    if (code == null) {
+      return (ok: false, message: isFa ? 'کد یا لینک دعوت معتبر نیست' : 'Invalid invite link or code');
+    }
+    if (code == inviteCode || code == burnInviteCode) {
+      return (ok: false, message: isFa ? 'نمی‌توانید به کد دعوت خودتان متصل شوید' : 'Cannot pair with your own code');
+    }
+
+    if (activeIdToken != null && userUid.isNotEmpty) {
+      final target = await discoverService.lookupPairCode(idToken: activeIdToken!, code: code);
+      if (target != null && target.uid != userUid) {
+        final pair = await discoverService.createLivePair(
+          idToken: activeIdToken!,
+          myUid: userUid,
+          myName: userDisplayName.isEmpty ? 'DUO User' : userDisplayName,
+          partnerUid: target.uid,
+          partnerName: fallbackName.trim().isEmpty ? target.displayName : fallbackName.trim(),
+        );
+        if (pair != null) {
+          activePairId = pair.pairId;
+          partnerUid = target.uid;
+          final pName = pair.partnerNameFor(userUid);
+          connectionNotice = isFa ? 'اتصال زنده با $pName برقرار شد ✓' : 'Connected live with $pName ✓';
+          pairWithPartner(pName);
+          return (
+            ok: true,
+            message: connectionNotice!,
+          );
+        }
+      }
+      return (
+        ok: false,
+        message: isFa
+            ? 'کد دعوت در سرور پیدا نشد. مطمئن شوید پارتنر شما وارد اکانت تاییدشده خودش شده است.'
+            : 'Invite code not found on server. Make sure your partner is signed in.',
+      );
+    }
+
+    pairWithPartner(fallbackName.trim().isEmpty ? (isFa ? 'پارتنر من' : 'My Partner') : fallbackName.trim());
+    return (ok: true, message: isFa ? 'اتصال برقرار شد ✓' : 'Connected ✓');
   }
 
   Future<void> updateUserProfile({
@@ -679,8 +812,25 @@ class DuoStore extends ChangeNotifier {
         languages: userLanguages,
         interests: userInterests,
         hidden: discoverProfileHidden || hasActivePartner,
+        inviteCode: inviteCode,
       ),
     );
+    if (!hasActivePartner && inviteCode.isNotEmpty) {
+      await discoverService.publishPairCode(
+        idToken: activeIdToken!,
+        code: inviteCode,
+        uid: userUid,
+        displayName: userDisplayName.isEmpty ? 'DUO Member' : userDisplayName,
+      );
+    }
+    if (!hasActivePartner && burnInviteCode != null && burnInviteCode!.isNotEmpty) {
+      await discoverService.publishPairCode(
+        idToken: activeIdToken!,
+        code: burnInviteCode!,
+        uid: userUid,
+        displayName: userDisplayName.isEmpty ? 'DUO Member' : userDisplayName,
+      );
+    }
   }
 
   Future<void> refreshDiscoverProfiles() async {
@@ -715,7 +865,12 @@ class DuoStore extends ChangeNotifier {
   }
 
   void unpairAndEraseShared() {
+    if (activeIdToken != null && activePairId.isNotEmpty) {
+      discoverService.markLivePairUnpaired(idToken: activeIdToken!, pairId: activePairId);
+    }
     hasActivePartner = false;
+    activePairId = '';
+    partnerUid = '';
     partnerDisplayName = '';
     messages.clear();
     memories.clear();
@@ -830,8 +985,9 @@ class DuoStore extends ChangeNotifier {
         ? MessageState.queuedLocally
         : (isP2PConnected ? MessageState.delivered : MessageState.sent);
 
+    final msgId = 'm-${now.microsecondsSinceEpoch}';
     messages.add(ChatMessageItem(
-      id: 'm-${now.microsecondsSinceEpoch}',
+      id: msgId,
       senderUid: 'me',
       type: type,
       state: state,
@@ -848,6 +1004,19 @@ class DuoStore extends ChangeNotifier {
       disappearsAt: disappearingSeconds != null ? now.add(Duration(seconds: disappearingSeconds!)) : null,
       createdAt: now,
     ));
+    if (activeIdToken != null && activePairId.isNotEmpty && userUid.isNotEmpty) {
+      discoverService.pushLiveMessage(
+        idToken: activeIdToken!,
+        pairId: activePairId,
+        msg: LiveRemoteMessage(
+          id: msgId,
+          senderUid: userUid,
+          type: type.name,
+          bodyB64: base64Encode(utf8.encode(text)),
+          createdAtMs: now.millisecondsSinceEpoch,
+        ),
+      );
+    }
     chatDraft = '';
     _persist();
     notifyListeners();

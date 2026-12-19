@@ -38,6 +38,7 @@ rules_version = '2';
 //   - bio: string (optional, 0..500 chars)
 //   - avatarUrl: string (optional, https URL, <= 500 chars)
 //   - hidden: bool (required)
+//   - inviteCode: string (optional, 4..24 chars)
 //   - updatedAt: timestamp (optional)
 //
 // Collection: devices/{deviceId}
@@ -194,6 +195,35 @@ rules_version = '2';
 //   - createdAt: timestamp (required, immutable)
 //   - updatedAt: timestamp (required)
 //
+// Collection: pair_codes/{code}
+// Document ID: Personal invite code (4..24 chars)
+// Fields:
+//   - code: string (required, immutable, == {code}, 4..24 chars)
+//   - uid: string (required, immutable, == request.auth.uid)
+//   - displayName: string (required, 1..60 chars)
+//   - updatedAt: timestamp (optional)
+//
+// Collection: live_pairs/{pairId}
+// Document ID: Sorted UID pair "{uidA}_{uidB}"
+// Fields:
+//   - pairId: string (optional, immutable, == {pairId}, 1..260 chars)
+//   - partnerA: string (required, immutable, 1..128 chars)
+//   - partnerB: string (required, immutable, 1..128 chars, != partnerA)
+//   - partnerAName: string (optional, immutable, 1..60 chars)
+//   - partnerBName: string (optional, immutable, 1..60 chars)
+//   - status: string (required, enum: active/unpaired)
+//   - createdAt: timestamp (optional, immutable)
+//   - updatedAt: timestamp (optional)
+//
+// Subcollection: live_pairs/{pairId}/messages/{msgId}
+// Document ID: Client message ID
+// Fields (ZERO PLAINTEXT — plaintext, messageBody strictly forbidden):
+//   - id: string (required, == {msgId}, 1..128 chars)
+//   - senderUid: string (required, == request.auth.uid)
+//   - type: string (required, 1..32 chars)
+//   - bodyB64: string (required, 1..65536 chars, opaque encrypted payload)
+//   - createdAtMs: int (required, > 0)
+//
 // ===============================================================
 
 service cloud.firestore {
@@ -312,6 +342,17 @@ service cloud.firestore {
         );
     }
 
+    function isActiveLivePairPartner(pairId) {
+      return isEmailVerified() &&
+        pairId is string && pairId.size() > 0 && pairId.size() <= 260 &&
+        exists(/databases/$(database)/documents/live_pairs/$(pairId)) &&
+        get(/databases/$(database)/documents/live_pairs/$(pairId)).data.status == 'active' &&
+        (
+          get(/databases/$(database)/documents/live_pairs/$(pairId)).data.partnerA == request.auth.uid ||
+          get(/databases/$(database)/documents/live_pairs/$(pairId)).data.partnerB == request.auth.uid
+        );
+    }
+
     // ===============================================================
     // Generic Field & Schema Validation Helpers
     // ===============================================================
@@ -400,7 +441,7 @@ service cloud.firestore {
         hasOnlyAllowedFields([
           'uid', 'displayName', 'username', 'gender', 'lookingFor', 'age',
           'approxCity', 'languages', 'interests', 'bio', 'avatarUrl',
-          'hidden', 'updatedAt'
+          'hidden', 'inviteCode', 'updatedAt'
         ]) &&
         hasRequiredFields([
           'uid', 'displayName', 'username', 'age',
@@ -419,6 +460,7 @@ service cloud.firestore {
         isValidOptionalString(data, 'bio', 0, 500) &&
         (!('avatarUrl' in data) || isValidHttpsUrl(data.avatarUrl)) &&
         data.hidden is bool &&
+        isValidOptionalString(data, 'inviteCode', 4, 24) &&
         (!('updatedAt' in data) || data.updatedAt is timestamp);
     }
 
@@ -647,6 +689,45 @@ service cloud.firestore {
         isValidNullableString(data, 'assignedTo', 1, 128) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
+    }
+
+    function isValidPairCode(data, code) {
+      return hasOnlyAllowedFields(['code', 'uid', 'displayName', 'updatedAt']) &&
+        hasRequiredFields(['code', 'uid', 'displayName']) &&
+        isValidString(data.code, 4, 24) &&
+        data.code == code &&
+        isValidString(data.uid, 1, 128) &&
+        isValidString(data.displayName, 1, 60) &&
+        (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
+    function isValidLivePair(data, pairId) {
+      return hasOnlyAllowedFields([
+          'pairId', 'partnerA', 'partnerB', 'partnerAName', 'partnerBName',
+          'status', 'createdAt', 'updatedAt'
+        ]) &&
+        hasRequiredFields(['partnerA', 'partnerB', 'status']) &&
+        (!('pairId' in data) || (isValidString(data.pairId, 1, 260) && data.pairId == pairId)) &&
+        isValidString(data.partnerA, 1, 128) &&
+        isValidString(data.partnerB, 1, 128) &&
+        data.partnerA != data.partnerB &&
+        isValidOptionalString(data, 'partnerAName', 1, 60) &&
+        isValidOptionalString(data, 'partnerBName', 1, 60) &&
+        data.status in ['active', 'unpaired'] &&
+        (!('createdAt' in data) || data.createdAt is timestamp) &&
+        (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
+    function isValidLiveMessage(data, msgId) {
+      return !data.keys().hasAny(['plaintext', 'messageBody']) &&
+        hasOnlyAllowedFields(['id', 'senderUid', 'type', 'bodyB64', 'createdAtMs']) &&
+        hasRequiredFields(['id', 'senderUid', 'type', 'bodyB64', 'createdAtMs']) &&
+        isValidString(data.id, 1, 128) &&
+        data.id == msgId &&
+        isValidString(data.senderUid, 1, 128) &&
+        isValidString(data.type, 1, 32) &&
+        isValidString(data.bodyB64, 1, 65536) &&
+        data.createdAtMs is int && data.createdAtMs > 0;
     }
 
     // ===============================================================
@@ -1051,7 +1132,65 @@ service cloud.firestore {
     }
 
     // ===============================================================
-    // 12. Default Deny All Unmatched Paths
+    // 12. pair_codes/{code} — Direct 2-Device Invite Code Lookup
+    // ===============================================================
+    match /pair_codes/{code} {
+      allow get: if isEmailVerified();
+      allow list: if false;
+
+      allow create: if isEmailVerified() &&
+        request.resource.data.uid == request.auth.uid &&
+        isValidPairCode(request.resource.data, code);
+
+      allow update: if isEmailVerified() &&
+        resource.data.uid == request.auth.uid &&
+        request.resource.data.uid == request.auth.uid &&
+        areImmutableFieldsUnchanged(['code', 'uid']) &&
+        isValidPairCode(request.resource.data, code);
+
+      allow delete: if isDocOwner();
+    }
+
+    // ===============================================================
+    // 13. live_pairs/{pairId} — Direct 2-Device Pairing & Live E2EE Sync
+    // ===============================================================
+    match /live_pairs/{pairId} {
+      allow read: if isEmailVerified() &&
+        (resource.data.partnerA == request.auth.uid ||
+         resource.data.partnerB == request.auth.uid);
+
+      allow create: if isEmailVerified() &&
+        (request.resource.data.partnerA == request.auth.uid ||
+         request.resource.data.partnerB == request.auth.uid) &&
+        request.resource.data.partnerA != request.resource.data.partnerB &&
+        request.resource.data.status == 'active' &&
+        isValidLivePair(request.resource.data, pairId);
+
+      allow update: if isEmailVerified() &&
+        (resource.data.partnerA == request.auth.uid ||
+         resource.data.partnerB == request.auth.uid) &&
+        isValidLivePair(request.resource.data, pairId) &&
+        areImmutableFieldsUnchanged([
+          'pairId', 'partnerA', 'partnerB', 'partnerAName', 'partnerBName', 'createdAt'
+        ]) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt']) &&
+        request.resource.data.status == 'unpaired';
+
+      allow delete: if false;
+
+      match /messages/{msgId} {
+        allow read: if isActiveLivePairPartner(pairId);
+
+        allow create: if isActiveLivePairPartner(pairId) &&
+          request.resource.data.senderUid == request.auth.uid &&
+          isValidLiveMessage(request.resource.data, msgId);
+
+        allow update, delete: if false;
+      }
+    }
+
+    // ===============================================================
+    // 14. Default Deny All Unmatched Paths
     // ===============================================================
     match /{document=**} {
       allow read, write: if false;
