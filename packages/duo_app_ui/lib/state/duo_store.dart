@@ -1501,13 +1501,20 @@ class DuoStore extends ChangeNotifier {
       notifyListeners();
       return;
     }
+    // Always re-publish own profile (hidden: false when single) on refresh so both devices discover each other immediately!
+    if (!hasActivePartner && !discoverProfileHidden) {
+      await syncPublicDiscoverProfile();
+    }
     var list = await discoverService.fetchPublicProfiles(
-      idToken: token,
+      idToken: activeIdToken ?? token,
       excludeUid: userUid,
     );
     if (list.isEmpty) {
       final fresh = await ensureFreshToken(forceRefresh: true);
       if (fresh != null) {
+        if (!hasActivePartner && !discoverProfileHidden) {
+          await syncPublicDiscoverProfile();
+        }
         list = await discoverService.fetchPublicProfiles(
           idToken: fresh,
           excludeUid: userUid,

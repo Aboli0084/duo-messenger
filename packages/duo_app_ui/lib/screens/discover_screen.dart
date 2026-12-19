@@ -26,7 +26,7 @@ class _DiscoverHubScreenState extends State<DiscoverHubScreen> with SingleTicker
   void initState() {
     super.initState();
     _tabs = TabController(length: 3, vsync: this);
-    _genderFilter = widget.store.lookingForGender;
+    _genderFilter = 'any';
     WidgetsBinding.instance.addPostFrameCallback((_) {
       widget.store.refreshDiscoverProfiles();
     });
@@ -286,7 +286,14 @@ class _DiscoverHubScreenState extends State<DiscoverHubScreen> with SingleTicker
                   ),
                   const SizedBox(height: 10),
                   OutlinedButton.icon(
-                    onPressed: widget.store.refreshDiscoverProfiles,
+                    onPressed: () {
+                      setState(() {
+                        _genderFilter = 'any';
+                        widget.store.passedUids.clear();
+                        widget.store.likedUids.clear();
+                      });
+                      widget.store.refreshDiscoverProfiles();
+                    },
                     icon: const Icon(Icons.refresh_rounded, size: 18),
                     label: Text(isFa ? 'بررسی مجدد کاربران واقعی' : 'Refresh Live Profiles'),
                   ),
