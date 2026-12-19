@@ -2,6 +2,7 @@ import 'package:design_system/design_system.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:localization/localization.dart';
+import '../services/firebase_auth_service.dart';
 import '../state/duo_store.dart';
 
 class AuthOnboardingScreen extends StatefulWidget {
@@ -24,7 +25,10 @@ class _AuthOnboardingScreenState extends State<AuthOnboardingScreen> {
   final _partnerCodeCtrl = TextEditingController();
   int _age = 24;
   bool _bilateralConsent = false;
+  bool _loading = false;
+  String? _pendingIdToken;
   String? _error;
+  String? _info;
 
   @override
   void dispose() {
@@ -38,8 +42,9 @@ class _AuthOnboardingScreenState extends State<AuthOnboardingScreen> {
     super.dispose();
   }
 
-  void _submitAuth() {
-    final isFa = widget.store.isFa;
+  Future<void> _submitAuth() async {
+    final store = widget.store;
+    final isFa = store.isFa;
     final email = _emailCtrl.text.trim();
     if (!email.contains('@') || !email.contains('.')) {
       setState(() => _error = isFa ? 'ایمیل معتبر وارد کنید' : 'Enter a valid email address');
@@ -53,20 +58,102 @@ class _AuthOnboardingScreenState extends State<AuthOnboardingScreen> {
       setState(() => _error = isFa ? 'نام نمایشی را وارد کنید' : 'Enter your display name');
       return;
     }
+
     setState(() {
+      _loading = true;
       _error = null;
-      _step = 1;
+      _info = null;
+    });
+
+    final res = _isLogin
+        ? await store.authService.signIn(email, _passCtrl.text)
+        : await store.authService.signUp(email, _passCtrl.text);
+
+    if (!mounted) return;
+    if (!res.ok) {
+      setState(() {
+        _loading = false;
+        _error = FirebaseAuthService.localizeError(res.errorCode ?? 'ERROR', isFa: isFa);
+      });
+      return;
+    }
+
+    _pendingIdToken = res.idToken;
+    store.activeIdToken = res.idToken;
+
+    if (res.emailVerified) {
+      setState(() => _loading = false);
+      store.completeSignIn(
+        name: _nameCtrl.text.trim().isEmpty ? email.split('@').first : _nameCtrl.text.trim(),
+        email: email,
+        handle: _handleCtrl.text.trim().isEmpty ? email.split('@').first : _handleCtrl.text.trim(),
+        age: _age,
+      );
+      setState(() => _step = 2);
+      return;
+    }
+
+    // Send real verification email to user's Gmail/inbox
+    final sendErr = res.idToken != null ? await store.authService.sendVerificationEmail(res.idToken!) : 'NO_TOKEN';
+    if (!mounted) return;
+    setState(() {
+      _loading = false;
+      if (sendErr != null) {
+        _error = FirebaseAuthService.localizeError(sendErr, isFa: isFa);
+      } else {
+        _info = isFa
+            ? 'لینک تایید واقعی به ایمیل $email ارسال شد (پوشه Spam را هم چک کنید).'
+            : 'Verification link sent to $email (check Spam folder too).';
+        _step = 1;
+      }
     });
   }
 
-  void _confirmVerify() {
-    widget.store.completeSignIn(
-      name: _nameCtrl.text.trim().isEmpty ? 'DUO User' : _nameCtrl.text.trim(),
+  Future<void> _confirmVerify() async {
+    final store = widget.store;
+    final isFa = store.isFa;
+    if (_pendingIdToken == null) return;
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    final verified = await store.authService.isEmailVerified(_pendingIdToken!);
+    if (!mounted) return;
+    setState(() => _loading = false);
+
+    if (!verified) {
+      setState(() => _error = isFa
+          ? 'ایمیل شما هنوز تایید نشده است. لطفاً ابتدا روی لینک ارسال‌شده به ایمیلتان کلیک کنید.'
+          : 'Your email is not verified yet. Please click the link in your inbox first.');
+      return;
+    }
+
+    store.completeSignIn(
+      name: _nameCtrl.text.trim().isEmpty ? _emailCtrl.text.trim().split('@').first : _nameCtrl.text.trim(),
       email: _emailCtrl.text.trim(),
-      handle: _handleCtrl.text.trim().isEmpty ? 'duo_member' : _handleCtrl.text.trim(),
+      handle: _handleCtrl.text.trim().isEmpty ? _emailCtrl.text.trim().split('@').first : _handleCtrl.text.trim(),
       age: _age,
     );
     setState(() => _step = 2);
+  }
+
+  Future<void> _resendEmail() async {
+    if (_pendingIdToken == null) return;
+    final isFa = widget.store.isFa;
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    final err = await widget.store.authService.sendVerificationEmail(_pendingIdToken!);
+    if (!mounted) return;
+    setState(() {
+      _loading = false;
+      if (err != null) {
+        _error = FirebaseAuthService.localizeError(err, isFa: isFa);
+      } else {
+        _info = isFa ? 'لینک تایید مجدداً ارسال شد.' : 'Verification link resent.';
+      }
+    });
   }
 
   @override
@@ -258,8 +345,12 @@ class _AuthOnboardingScreenState extends State<AuthOnboardingScreen> {
         ],
         const SizedBox(height: 18),
         FilledButton(
-          onPressed: _submitAuth,
-          child: Text(_isLogin ? (isFa ? 'ادامه و ورود' : 'Continue') : (isFa ? 'ادامه و تایید ایمیل' : 'Continue & Verify Email')),
+          onPressed: _loading ? null : _submitAuth,
+          child: _loading
+              ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+              : Text(_isLogin
+                  ? (isFa ? 'ادامه و ورود' : 'Continue')
+                  : (isFa ? 'ثبت‌نام و ارسال لینک تایید ایمیل' : 'Sign Up & Send Verification Link')),
         ),
       ],
     );
@@ -272,31 +363,34 @@ class _AuthOnboardingScreenState extends State<AuthOnboardingScreen> {
         const Icon(Icons.mark_email_read_outlined, size: 46, color: DuoColors.emerald),
         const SizedBox(height: 14),
         Text(
-          isFa ? 'تایید ایمیل و تولید کلیدهای E2EE' : 'Verify Email & Enroll Device Keys',
+          isFa ? 'تایید ایمیل (لینک به جیمیل ارسال شد)' : 'Verify Your Email Address',
           textAlign: TextAlign.center,
           style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
         ),
         const SizedBox(height: 8),
         Text(
-          isFa
-              ? 'کلیدهای X25519 و Ed25519 روی دستگاه شما تولید شدند. کد تایید ایمیل ${_emailCtrl.text} را وارد کنید.'
-              : 'Your X25519 & Ed25519 identity keys were generated locally. Enter the verification code for ${_emailCtrl.text}.',
+          _info ??
+              (isFa
+                  ? 'یک لینک تایید به ${_emailCtrl.text} ارسال شد. لطفاً ایمیل خود را باز کنید، روی لینک بزنید و سپس دکمه زیر را فشار دهید.'
+                  : 'A verification link was sent to ${_emailCtrl.text}. Open your inbox, click the link, then tap below.'),
           textAlign: TextAlign.center,
           style: Theme.of(context).textTheme.bodySmall,
         ),
+        if (_error != null) ...[
+          const SizedBox(height: 12),
+          Text(_error!, textAlign: TextAlign.center, style: const TextStyle(color: DuoColors.crimson, fontSize: 12.5)),
+        ],
         const SizedBox(height: 20),
-        TextField(
-          controller: _verifyCtrl,
-          textAlign: TextAlign.center,
-          keyboardType: TextInputType.number,
-          decoration: InputDecoration(
-            hintText: isFa ? 'کد ۶ رقمی (مثلاً 123456)' : '6-digit code (e.g. 123456)',
-          ),
-        ),
-        const SizedBox(height: 18),
         FilledButton(
-          onPressed: _confirmVerify,
-          child: Text(isFa ? 'تایید و ورود به DUO' : 'Verify & Continue'),
+          onPressed: _loading ? null : _confirmVerify,
+          child: _loading
+              ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+              : Text(isFa ? 'تایید کردم، بررسی کن و وارد شو' : 'I Verified — Check & Continue'),
+        ),
+        const SizedBox(height: 10),
+        OutlinedButton(
+          onPressed: _loading ? null : _resendEmail,
+          child: Text(isFa ? 'ارسال مجدد لینک تایید' : 'Resend Verification Link'),
         ),
       ],
     );

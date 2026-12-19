@@ -5,6 +5,7 @@ import 'package:crypto_core/crypto_core.dart';
 import 'package:flutter/material.dart';
 import 'package:localization/localization.dart';
 import 'package:shared_models/shared_models.dart';
+import '../services/firebase_auth_service.dart';
 
 class ChatMessageItem {
   final String id;
@@ -379,6 +380,10 @@ class DuoStore extends ChangeNotifier {
   // Build-time backend configuration (injected via --dart-define; never exposed in user UI)
   final String workerBaseUrl = const String.fromEnvironment('DUO_API_URL', defaultValue: '');
   final String firebaseProjectId = const String.fromEnvironment('DUO_FIREBASE_PROJECT', defaultValue: '');
+  final FirebaseAuthService authService = const FirebaseAuthService(
+    apiKey: String.fromEnvironment('DUO_FIREBASE_API_KEY', defaultValue: ''),
+  );
+  String? activeIdToken;
   String lastBackupHash = '';
   DateTime? lastBackupAt;
 
