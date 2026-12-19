@@ -1,6 +1,6 @@
 import 'dart:io';
 import 'package:audioplayers/audioplayers.dart';
-import 'package:file_picker/file_picker.dart';
+import 'package:file_selector/file_selector.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:permission_handler/permission_handler.dart';
@@ -135,18 +135,15 @@ class MediaHardwareService {
     await _player.stop();
   }
 
-  /// Opens the REAL OS File Manager and validates the 100 MB size cap.
+  /// Opens the REAL OS File Manager (official Flutter file_selector) and validates the 100 MB cap.
   Future<PickedFileResult?> pickRealFile() async {
-    final files = await FilePicker.platform.pickFiles(withData: false);
-    if (files.isEmpty) return null;
-    final f = files.first;
-    final path = f.path;
-    if (path == null) return null;
-    final sizeBytes = File(path).existsSync() ? File(path).lengthSync() : 0;
+    final XFile? file = await openFile();
+    if (file == null) return null;
+    final sizeBytes = await file.length();
     if (sizeBytes > maxFileBytes) {
-      return PickedFileResult(name: f.name, path: path, sizeBytes: sizeBytes, error: 'FILE_TOO_LARGE');
+      return PickedFileResult(name: file.name, path: file.path, sizeBytes: sizeBytes, error: 'FILE_TOO_LARGE');
     }
-    return PickedFileResult(name: f.name, path: path, sizeBytes: sizeBytes);
+    return PickedFileResult(name: file.name, path: file.path, sizeBytes: sizeBytes);
   }
 
   /// Opens the REAL device camera to record a Round Video (<= 60s) on Android/iOS,
@@ -163,8 +160,9 @@ class MediaHardwareService {
         );
         return xfile?.path;
       } else {
-        final files = await FilePicker.platform.pickFiles(type: FileType.video);
-        return files.isEmpty ? null : files.first.path;
+        const typeGroup = XTypeGroup(label: 'videos', extensions: ['mp4', 'mov', 'mkv', 'webm']);
+        final XFile? file = await openFile(acceptedTypeGroups: [typeGroup]);
+        return file?.path;
       }
     } catch (_) {
       return null;
