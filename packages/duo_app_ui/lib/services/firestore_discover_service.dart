@@ -477,8 +477,9 @@ class FirestoreDiscoverService {
     }
   }
 
-  /// Pulls live messages for `live_pairs/{pairId}/messages`.
-  /// Returns `null` on HTTP error (so caller can refresh JWT & retry), or list of messages on 200 OK.
+  /// Pulls the NEWEST 120 live messages & signals for `live_pairs/{pairId}/messages`
+  /// ordered by `createdAtMs DESC` (single-field index) so `sig-*` call events are NEVER truncated!
+  /// Returns `null` on HTTP error (so caller can refresh JWT & retry).
   Future<List<LiveRemoteMessage>?> fetchLiveMessages({
     required String idToken,
     required String pairId,
@@ -486,16 +487,31 @@ class FirestoreDiscoverService {
     if (projectId.isEmpty || idToken.isEmpty || pairId.isEmpty) return null;
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 10);
     try {
-      final uri = Uri.parse('$_base/live_pairs/$pairId/messages?pageSize=100');
-      final req = await client.getUrl(uri);
+      final uri = Uri.parse('$_base/live_pairs/$pairId:runQuery');
+      final req = await client.postUrl(uri);
       req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $idToken');
+      req.headers.contentType = ContentType.json;
+      req.write(jsonEncode({
+        'structuredQuery': {
+          'from': [
+            {'collectionId': 'messages'},
+          ],
+          'orderBy': [
+            {
+              'field': {'fieldPath': 'createdAtMs'},
+              'direction': 'DESCENDING',
+            },
+          ],
+          'limit': 120,
+        },
+      }));
       final res = await req.close();
       if (res.statusCode < 200 || res.statusCode >= 300) return null;
-      final json = jsonDecode(await res.transform(utf8.decoder).join()) as Map<String, dynamic>;
-      final docs = json['documents'] as List<dynamic>? ?? [];
+      final rows = jsonDecode(await res.transform(utf8.decoder).join()) as List<dynamic>;
       final out = <LiveRemoteMessage>[];
-      for (final d in docs) {
-        final docMap = d as Map<String, dynamic>;
+      for (final row in rows) {
+        final docMap = (row as Map<String, dynamic>)['document'] as Map<String, dynamic>?;
+        if (docMap == null) continue;
         final f = docMap['fields'] as Map<String, dynamic>? ?? {};
         final id = _str(f, 'id');
         if (id.isEmpty) continue;

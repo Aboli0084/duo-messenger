@@ -1071,7 +1071,7 @@ class _DatePlannerModulePage extends StatelessWidget {
 }
 
 
-// 9. SHARED MINIMAL SKETCH / DOODLE CANVAS
+// 9. SHARED MINIMAL SKETCH / DOODLE CANVAS (LIVE 2-DEVICE SYNCED)
 class _SketchModulePage extends StatefulWidget {
   final DuoStore store;
   const _SketchModulePage({required this.store});
@@ -1081,30 +1081,60 @@ class _SketchModulePage extends StatefulWidget {
 }
 
 class _SketchModulePageState extends State<_SketchModulePage> {
-  final List<Offset?> _points = [];
+  final List<double> _activeStroke = [];
 
   @override
   Widget build(BuildContext context) {
     final isFa = widget.store.isFa;
-    return Scaffold(
-      backgroundColor: Colors.black,
-      appBar: AppBar(
+    return ListenableBuilder(
+      listenable: widget.store,
+      builder: (context, _) => Scaffold(
         backgroundColor: Colors.black,
-        title: Text(isFa ? 'تخته نقاشی دونفره' : 'Shared Minimal Sketch'),
-        actions: [
-          IconButton(
-            tooltip: isFa ? 'پاک کردن بوم' : 'Clear Canvas',
-            icon: const Icon(Icons.delete_outline_rounded),
-            onPressed: () => setState(() => _points.clear()),
-          ),
-        ],
-      ),
-      body: GestureDetector(
-        onPanUpdate: (d) => setState(() => _points.add(d.localPosition)),
-        onPanEnd: (_) => setState(() => _points.add(null)),
-        child: CustomPaint(
-          size: Size.infinite,
-          painter: _SketchPainter(_points),
+        appBar: AppBar(
+          backgroundColor: Colors.black,
+          title: Text(isFa ? 'تخته نقاشی دونفره زنده' : 'Live Shared Sketch'),
+          actions: [
+            IconButton(
+              tooltip: isFa ? 'پاک کردن بوم برای هر دو' : 'Clear Canvas',
+              icon: const Icon(Icons.delete_outline_rounded),
+              onPressed: widget.store.clearSketchCanvas,
+            ),
+          ],
+        ),
+        body: LayoutBuilder(
+          builder: (context, constraints) {
+            final w = constraints.maxWidth > 0 ? constraints.maxWidth : 1.0;
+            final h = constraints.maxHeight > 0 ? constraints.maxHeight : 1.0;
+            return GestureDetector(
+              onPanStart: (d) {
+                _activeStroke
+                  ..clear()
+                  ..add((d.localPosition.dx / w).clamp(0.0, 1.0))
+                  ..add((d.localPosition.dy / h).clamp(0.0, 1.0));
+                setState(() {});
+              },
+              onPanUpdate: (d) {
+                _activeStroke
+                  ..add((d.localPosition.dx / w).clamp(0.0, 1.0))
+                  ..add((d.localPosition.dy / h).clamp(0.0, 1.0));
+                setState(() {});
+              },
+              onPanEnd: (_) {
+                if (_activeStroke.length >= 4) {
+                  widget.store.addSketchStroke(List<double>.from(_activeStroke));
+                }
+                _activeStroke.clear();
+                setState(() {});
+              },
+              child: CustomPaint(
+                size: Size(w, h),
+                painter: _SketchPainter(
+                  strokes: widget.store.sketchStrokes,
+                  activeStroke: _activeStroke,
+                ),
+              ),
+            );
+          },
         ),
       ),
     );
@@ -1112,8 +1142,19 @@ class _SketchModulePageState extends State<_SketchModulePage> {
 }
 
 class _SketchPainter extends CustomPainter {
-  final List<Offset?> points;
-  _SketchPainter(this.points);
+  final List<List<double>> strokes;
+  final List<double> activeStroke;
+  _SketchPainter({required this.strokes, required this.activeStroke});
+
+  void _drawNormalized(Canvas canvas, Size size, List<double> pts, Paint paint) {
+    for (int i = 0; i + 3 < pts.length; i += 2) {
+      canvas.drawLine(
+        Offset(pts[i] * size.width, pts[i + 1] * size.height),
+        Offset(pts[i + 2] * size.width, pts[i + 3] * size.height),
+        paint,
+      );
+    }
+  }
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -1121,12 +1162,11 @@ class _SketchPainter extends CustomPainter {
       ..color = Colors.white
       ..strokeCap = StrokeCap.round
       ..strokeWidth = 3.2;
-    for (int i = 0; i < points.length - 1; i++) {
-      final p1 = points[i];
-      final p2 = points[i + 1];
-      if (p1 != null && p2 != null) {
-        canvas.drawLine(p1, p2, paint);
-      }
+    for (final s in strokes) {
+      _drawNormalized(canvas, size, s, paint);
+    }
+    if (activeStroke.length >= 4) {
+      _drawNormalized(canvas, size, activeStroke, paint);
     }
   }
 

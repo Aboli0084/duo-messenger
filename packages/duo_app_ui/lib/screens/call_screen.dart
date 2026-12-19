@@ -84,7 +84,23 @@ class _DuoCallScreenState extends State<DuoCallScreen> {
         'iceServers': [
           {'urls': 'stun:stun.cloudflare.com:3478'},
           {'urls': 'stun:stun.l.google.com:19302'},
+          {
+            'urls': 'turn:openrelay.metered.ca:80',
+            'username': 'openrelayproject',
+            'credential': 'openrelayproject',
+          },
+          {
+            'urls': 'turn:openrelay.metered.ca:443',
+            'username': 'openrelayproject',
+            'credential': 'openrelayproject',
+          },
+          {
+            'urls': 'turn:openrelay.metered.ca:443?transport=tcp',
+            'username': 'openrelayproject',
+            'credential': 'openrelayproject',
+          },
         ],
+        'sdpSemantics': 'unified-plan',
       });
       _pc = pc;
       for (final track in stream.getTracks()) {
@@ -243,14 +259,17 @@ class _DuoCallScreenState extends State<DuoCallScreen> {
     if (!fromRemote) {
       widget.store.sendCallSignal(type: 'call_end', data: {'callId': _callId});
     }
-    widget.store.addCallRecord(CallHistoryEntry(
-      id: _callId,
-      isVideo: widget.isVideo,
-      outgoing: widget.incomingOffer == null,
-      durationSeconds: _seconds,
-      qualityAchieved: _qualityTier,
-      timestamp: DateTime.now(),
-    ));
+    // Only the caller logs the call record into Chat to prevent duplicate call entries on both devices!
+    if (widget.incomingOffer == null) {
+      widget.store.addCallRecord(CallHistoryEntry(
+        id: _callId,
+        isVideo: widget.isVideo,
+        outgoing: true,
+        durationSeconds: _seconds,
+        qualityAchieved: _qualityTier,
+        timestamp: DateTime.now(),
+      ));
+    }
     if (mounted) Navigator.of(context).pop();
   }
 

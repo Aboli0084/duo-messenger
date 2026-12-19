@@ -416,36 +416,40 @@ class _MessengerScreenState extends State<MessengerScreen> {
       appBar: AppBar(
         toolbarHeight: 62,
         titleSpacing: 16,
-        title: Row(
-          children: [
-            DuoAvatar(
-              name: store.partnerDisplayName.isEmpty ? 'P' : store.partnerDisplayName,
-              size: 38,
-              showOnlineDot: true,
-              isOnline: !store.isOfflineMode,
-            ),
-            const SizedBox(width: 11),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    store.partnerDisplayName.isEmpty ? (isFa ? 'پارتنر شما' : 'Your Partner') : store.partnerDisplayName,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700),
-                  ),
-                  const SizedBox(height: 2),
-                  DuoTransportPill(
-                    label: transportLabel,
-                    isP2P: store.lastCloudSyncOk,
-                    isOffline: !store.lastCloudSyncOk,
-                  ),
-                ],
+        title: InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: _openPartnerProfileSheet,
+          child: Row(
+            children: [
+              DuoAvatar(
+                name: store.partnerDisplayName.isEmpty ? 'P' : store.partnerDisplayName,
+                size: 38,
+                showOnlineDot: true,
+                isOnline: store.lastCloudSyncOk,
               ),
-            ),
-          ],
+              const SizedBox(width: 11),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      store.partnerDisplayName.isEmpty ? (isFa ? 'پارتنر شما' : 'Your Partner') : store.partnerDisplayName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700),
+                    ),
+                    const SizedBox(height: 2),
+                    DuoTransportPill(
+                      label: transportLabel,
+                      isP2P: store.lastCloudSyncOk,
+                      isOffline: !store.lastCloudSyncOk,
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
         ),
         actions: [
           IconButton(
@@ -1289,6 +1293,89 @@ class _MessengerScreenState extends State<MessengerScreen> {
         content: Text(isFa
             ? 'فایل ویدیویی این پیام روی این دستگاه ذخیره نشده است.'
             : 'Video file is not stored locally on this device.'),
+      ),
+    );
+  }
+
+  Future<void> _openPartnerProfileSheet() async {
+    final store = widget.store;
+    final isFa = store.isFa;
+    final profile = await store.fetchPartnerProfile();
+    if (!mounted) return;
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => Container(
+        margin: const EdgeInsets.all(14),
+        padding: const EdgeInsets.all(24),
+        decoration: BoxDecoration(
+          color: Theme.of(context).colorScheme.surface,
+          borderRadius: BorderRadius.circular(28),
+          border: Border.all(color: Theme.of(context).dividerColor),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            DuoAvatar(
+              name: profile?.displayName ?? (store.partnerDisplayName.isEmpty ? 'P' : store.partnerDisplayName),
+              size: 74,
+              showOnlineDot: true,
+              isOnline: store.lastCloudSyncOk,
+            ),
+            const SizedBox(height: 12),
+            Text(
+              profile?.displayName ?? (store.partnerDisplayName.isEmpty ? (isFa ? 'پارتنر شما' : 'Your Partner') : store.partnerDisplayName),
+              style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+            ),
+            if (profile != null) ...[
+              const SizedBox(height: 4),
+              Text(
+                '@${profile.username} • ${profile.age} ${isFa ? 'سال' : 'y'}${profile.approxCity.isNotEmpty ? ' • ${profile.approxCity}' : ''}',
+                style: const TextStyle(fontSize: 12.5, color: DuoColors.darkInkMuted),
+              ),
+              if (profile.bio.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                Text(profile.bio, textAlign: TextAlign.center, style: const TextStyle(fontSize: 13.5, height: 1.5)),
+              ],
+              if (profile.interests.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  alignment: WrapAlignment.center,
+                  children: profile.interests.map((i) => Chip(label: Text(i, style: const TextStyle(fontSize: 11.5)))).toList(),
+                ),
+              ],
+            ],
+            const SizedBox(height: 18),
+            Row(
+              children: [
+                Expanded(
+                  child: FilledButton.tonalIcon(
+                    onPressed: () {
+                      Navigator.pop(ctx);
+                      Navigator.of(context).push(MaterialPageRoute(builder: (_) => DuoCallScreen(store: store, isVideo: false)));
+                    },
+                    icon: const Icon(Icons.call_outlined, size: 18),
+                    label: Text(isFa ? 'تماس صوتی' : 'Voice Call'),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: FilledButton.tonalIcon(
+                    onPressed: () {
+                      Navigator.pop(ctx);
+                      Navigator.of(context).push(MaterialPageRoute(builder: (_) => DuoCallScreen(store: store, isVideo: true)));
+                    },
+                    icon: const Icon(Icons.videocam_outlined, size: 18),
+                    label: Text(isFa ? 'تماس تصویری' : 'Video Call'),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }

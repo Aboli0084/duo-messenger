@@ -512,6 +512,7 @@ class DuoStore extends ChangeNotifier {
   List<String> customQuestions = [];
   List<MoodEntry> moods = [];
   List<DatePlan> datePlans = [];
+  List<List<double>> sketchStrokes = [];
 
   // Discover State (Single 18+ only)
   bool discoverProfileHidden = false;
@@ -731,6 +732,31 @@ class DuoStore extends ChangeNotifier {
   int _syncTick = 0;
   String _lastAppliedCoupleSyncId = '';
 
+  final Map<String, Map<int, String>> _rxMediaChunks = {};
+  final Map<String, ({int total, String ext})> _rxMediaMeta = {};
+
+  Future<RealDiscoverUser?> fetchPartnerProfile() async {
+    if (partnerUid.isEmpty) return null;
+    final token = await ensureFreshToken();
+    if (token == null) return null;
+    return discoverService.fetchMyPublicProfile(idToken: token, uid: partnerUid);
+  }
+
+  void addSketchStroke(List<double> stroke) {
+    sketchStrokes.add(stroke);
+    if (sketchStrokes.length > 60) {
+      sketchStrokes.removeAt(0);
+    }
+    _pushCoupleSpaceSync();
+    notifyListeners();
+  }
+
+  void clearSketchCanvas() {
+    sketchStrokes.clear();
+    _pushCoupleSpaceSync();
+    notifyListeners();
+  }
+
   Future<void> _pushCoupleSpaceSync() async {
     if (!hasActivePartner || userUid.isEmpty) return;
     final token = await ensureFreshToken();
@@ -743,6 +769,7 @@ class DuoStore extends ChangeNotifier {
       'letters': letters.map((e) => e.toJson()).toList(),
       'moods': moods.map((e) => e.toJson()).toList(),
       'datePlans': datePlans.map((e) => e.toJson()).toList(),
+      'sketchStrokes': sketchStrokes,
       'questionAnswers': questionAnswers,
       'customQuestions': customQuestions,
     };
@@ -788,6 +815,11 @@ class DuoStore extends ChangeNotifier {
     }
     if (raw['datePlans'] is List) {
       datePlans = (raw['datePlans'] as List<dynamic>).map((e) => DatePlan.fromJson(e as Map<String, dynamic>)).toList();
+    }
+    if (raw['sketchStrokes'] is List) {
+      sketchStrokes = (raw['sketchStrokes'] as List<dynamic>)
+          .map((s) => (s as List<dynamic>).map((n) => (n as num).toDouble()).toList())
+          .toList();
     }
     if (raw['questionAnswers'] is Map) {
       questionAnswers = (raw['questionAnswers'] as Map<String, dynamic>).map((k, v) => MapEntry(k, v.toString()));
@@ -892,6 +924,40 @@ class DuoStore extends ChangeNotifier {
           if (newestCoupleSync == null || rm.createdAtMs > newestCoupleSync.createdAtMs) {
             newestCoupleSync = rm;
           }
+          continue;
+        }
+        // Live Chunked Media Reassembly (Voice / Round Video / Small Files up to 500 KB)
+        if (rm.type == 'media_chunk') {
+          if (_handledSignalIds.contains(rm.id)) continue;
+          _handledSignalIds.add(rm.id);
+          if (rm.senderUid == userUid) continue;
+          try {
+            final ev = jsonDecode(utf8.decode(base64Decode(rm.bodyB64))) as Map<String, dynamic>;
+            final targetId = ev['targetId'] as String? ?? '';
+            final idx = ev['idx'] as int? ?? 0;
+            final total = ev['total'] as int? ?? 1;
+            final ext = ev['ext'] as String? ?? 'bin';
+            final data = ev['data'] as String? ?? '';
+            if (targetId.isNotEmpty && data.isNotEmpty) {
+              _rxMediaChunks.putIfAbsent(targetId, () => {})[idx] = data;
+              _rxMediaMeta[targetId] = (total: total, ext: ext);
+              if (_rxMediaChunks[targetId]!.length >= total) {
+                final joined = StringBuffer();
+                for (var i = 0; i < total; i++) {
+                  joined.write(_rxMediaChunks[targetId]![i] ?? '');
+                }
+                final bytes = base64Decode(joined.toString());
+                final outPath = '${Directory.systemTemp.path}${Platform.pathSeparator}duo_rx_$targetId.$ext';
+                File(outPath).writeAsBytesSync(bytes, flush: true);
+                final mIdx = messages.indexWhere((m) => m.id == targetId);
+                if (mIdx >= 0) {
+                  messages[mIdx] = messages[mIdx].copyWith(mediaLocalPath: outPath, fileBytes: bytes.length);
+                  changed = true;
+                }
+                _rxMediaChunks.remove(targetId);
+              }
+            }
+          } catch (_) {}
           continue;
         }
         // Live Watch Together (Co-Watch Movie Room) Sync
@@ -1032,6 +1098,7 @@ class DuoStore extends ChangeNotifier {
         String? replyPreview;
         int? durationSec;
         String? fileName;
+        String? rxMediaPath;
         bool isSilent = false;
         bool isViewOnce = false;
         try {
@@ -1045,6 +1112,14 @@ class DuoStore extends ChangeNotifier {
             fileName = env['fileName'] as String?;
             isSilent = env['isSilent'] as bool? ?? false;
             isViewOnce = env['isViewOnce'] as bool? ?? false;
+            final inlineB64 = env['mediaB64'] as String?;
+            final mediaExt = env['mediaExt'] as String? ?? 'm4a';
+            if (inlineB64 != null && inlineB64.isNotEmpty) {
+              final bytes = base64Decode(inlineB64);
+              final outPath = '${Directory.systemTemp.path}${Platform.pathSeparator}duo_rx_${rm.id}.$mediaExt';
+              File(outPath).writeAsBytesSync(bytes, flush: true);
+              rxMediaPath = outPath;
+            }
           } else {
             decodedText = rawStr;
           }
@@ -1062,6 +1137,7 @@ class DuoStore extends ChangeNotifier {
           replyPreview: replyPreview,
           durationSec: durationSec,
           fileName: fileName,
+          mediaLocalPath: rxMediaPath,
           isSilent: isSilent,
           isViewOnce: isViewOnce,
           createdAt: serverTime,
@@ -1607,6 +1683,30 @@ class DuoStore extends ChangeNotifier {
     notifyListeners();
 
     if (!isOfflineMode && userUid.isNotEmpty) {
+      String? inlineMediaB64;
+      String? mediaExt;
+      List<String> extraChunks = [];
+      if (mediaLocalPath != null && mediaLocalPath.isNotEmpty) {
+        try {
+          final f = File(mediaLocalPath);
+          if (f.existsSync()) {
+            final bytes = f.readAsBytesSync();
+            final extPart = mediaLocalPath.contains('.') ? mediaLocalPath.split('.').last.toLowerCase() : 'bin';
+            mediaExt = extPart.length <= 6 ? extPart : 'bin';
+            if (bytes.isNotEmpty && bytes.length <= 500000) {
+              final fullB64 = base64Encode(bytes);
+              if (fullB64.length <= 42000) {
+                inlineMediaB64 = fullB64;
+              } else {
+                const chunkSize = 38000;
+                for (var i = 0; i < fullB64.length; i += chunkSize) {
+                  extraChunks.add(fullB64.substring(i, (i + chunkSize).clamp(0, fullB64.length)));
+                }
+              }
+            }
+          }
+        } catch (_) {}
+      }
       final envelope = jsonEncode({
         'v': 2,
         'text': text,
@@ -1616,13 +1716,30 @@ class DuoStore extends ChangeNotifier {
         if (fileName != null) 'fileName': fileName,
         if (isSilent) 'isSilent': true,
         if (isViewOnce) 'isViewOnce': true,
+        if (inlineMediaB64 != null) 'mediaB64': inlineMediaB64,
+        if (mediaExt != null) 'mediaExt': mediaExt,
       });
       _pushMessageWithRetry(
         msgId: msgId,
         type: type,
         text: envelope,
         createdAtMs: now.millisecondsSinceEpoch,
-      );
+      ).then((_) async {
+        if (extraChunks.isNotEmpty) {
+          for (var i = 0; i < extraChunks.length; i++) {
+            await sendCallSignal(
+              type: 'media_chunk',
+              data: {
+                'targetId': msgId,
+                'idx': i,
+                'total': extraChunks.length,
+                'ext': mediaExt ?? 'bin',
+                'data': extraChunks[i],
+              },
+            );
+          }
+        }
+      });
     }
   }
 
