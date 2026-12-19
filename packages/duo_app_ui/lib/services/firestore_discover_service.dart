@@ -478,18 +478,19 @@ class FirestoreDiscoverService {
   }
 
   /// Pulls live messages for `live_pairs/{pairId}/messages`.
-  Future<List<LiveRemoteMessage>> fetchLiveMessages({
+  /// Returns `null` on HTTP error (so caller can refresh JWT & retry), or list of messages on 200 OK.
+  Future<List<LiveRemoteMessage>?> fetchLiveMessages({
     required String idToken,
     required String pairId,
   }) async {
-    if (projectId.isEmpty || idToken.isEmpty || pairId.isEmpty) return [];
+    if (projectId.isEmpty || idToken.isEmpty || pairId.isEmpty) return null;
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 10);
     try {
       final uri = Uri.parse('$_base/live_pairs/$pairId/messages?pageSize=100');
       final req = await client.getUrl(uri);
       req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $idToken');
       final res = await req.close();
-      if (res.statusCode < 200 || res.statusCode >= 300) return [];
+      if (res.statusCode < 200 || res.statusCode >= 300) return null;
       final json = jsonDecode(await res.transform(utf8.decoder).join()) as Map<String, dynamic>;
       final docs = json['documents'] as List<dynamic>? ?? [];
       final out = <LiveRemoteMessage>[];
@@ -508,7 +509,7 @@ class FirestoreDiscoverService {
       out.sort((a, b) => a.createdAtMs.compareTo(b.createdAtMs));
       return out;
     } catch (_) {
-      return [];
+      return null;
     } finally {
       client.close(force: true);
     }

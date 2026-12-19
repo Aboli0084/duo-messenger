@@ -603,35 +603,60 @@ class DuoStore extends ChangeNotifier {
     _liveSyncTimer = Timer.periodic(const Duration(milliseconds: 1500), (_) => _pollCloudSync());
   }
 
+  int _syncTick = 0;
+
   Future<void> _pollCloudSync() async {
-    if (!isAuthenticated || activeIdToken == null || userUid.isEmpty) return;
-    if (!hasActivePartner) {
-      final pairs = await discoverService.fetchMyLivePairs(idToken: activeIdToken!, myUid: userUid);
-      final active = pairs.where((p) => p.status == 'active').toList();
+    if (!isAuthenticated || userUid.isEmpty) return;
+    final token = await ensureFreshToken();
+    if (token == null || token.isEmpty) return;
+    _syncTick++;
+
+    // Always reconcile active pair when unpaired, when activePairId is missing, or every 5th tick
+    if (!hasActivePartner || activePairId.isEmpty || _syncTick % 5 == 0) {
+      final pairs = await discoverService.fetchMyLivePairs(idToken: token, myUid: userUid);
+      final active = pairs.where((p) => p.status == 'active').toList()
+        ..sort((a, b) => b.pairId.compareTo(a.pairId)); // Always pick the NEWEST active room on BOTH devices!
+
       if (active.isNotEmpty) {
-        final pair = active.first;
+        final newest = active.first;
+        // Clean up any stale older duplicate active rooms so both devices stay in ONE exact room
+        for (var i = 1; i < active.length; i++) {
+          discoverService.markLivePairUnpaired(idToken: token, pairId: active[i].pairId);
+        }
+        final switched = !hasActivePartner || activePairId != newest.pairId;
         hasActivePartner = true;
-        activePairId = pair.pairId;
-        partnerUid = pair.partnerUidFor(userUid);
-        partnerDisplayName = pair.partnerNameFor(userUid);
+        activePairId = newest.pairId;
+        partnerUid = newest.partnerUidFor(userUid);
+        partnerDisplayName = newest.partnerNameFor(userUid);
         incomingRequests = [];
         outgoingRequests = [];
-        connectionNotice = isFa ? 'متصل شدید به $partnerDisplayName ✓' : 'Connected to $partnerDisplayName ✓';
-        await _persist();
-        await syncPublicDiscoverProfile();
-        notifyListeners();
+        if (switched) {
+          connectionNotice = isFa ? 'متصل شدید به $partnerDisplayName ✓' : 'Connected to $partnerDisplayName ✓';
+          await _persist();
+          await syncPublicDiscoverProfile();
+          notifyListeners();
+        }
+      } else if (!hasActivePartner) {
+        final newIncoming = pairs.where((p) => p.isIncomingFor(userUid)).toList();
+        final newOutgoing = pairs.where((p) => p.isOutgoingFor(userUid)).toList();
+        if (newIncoming.length != incomingRequests.length || newOutgoing.length != outgoingRequests.length) {
+          incomingRequests = newIncoming;
+          outgoingRequests = newOutgoing;
+          notifyListeners();
+        }
         return;
       }
+    }
 
-      final newIncoming = pairs.where((p) => p.isIncomingFor(userUid)).toList();
-      final newOutgoing = pairs.where((p) => p.isOutgoingFor(userUid)).toList();
-      if (newIncoming.length != incomingRequests.length || newOutgoing.length != outgoingRequests.length) {
-        incomingRequests = newIncoming;
-        outgoingRequests = newOutgoing;
-        notifyListeners();
+    if (hasActivePartner && activePairId.isNotEmpty) {
+      var remote = await discoverService.fetchLiveMessages(idToken: activeIdToken!, pairId: activePairId);
+      if (remote == null) {
+        final fresh = await ensureFreshToken(forceRefresh: true);
+        if (fresh != null) {
+          remote = await discoverService.fetchLiveMessages(idToken: fresh, pairId: activePairId);
+        }
       }
-    } else if (activePairId.isNotEmpty) {
-      final remote = await discoverService.fetchLiveMessages(idToken: activeIdToken!, pairId: activePairId);
+      if (remote == null) return;
       bool changed = false;
       final existingIds = messages.map((m) => m.id).toSet();
       for (final rm in remote) {
@@ -1174,7 +1199,7 @@ class DuoStore extends ChangeNotifier {
     _persist();
     notifyListeners();
 
-    if (!isOfflineMode && activeIdToken != null && userUid.isNotEmpty) {
+    if (!isOfflineMode && userUid.isNotEmpty) {
       _pushMessageWithRetry(
         msgId: msgId,
         type: type,
@@ -1190,14 +1215,19 @@ class DuoStore extends ChangeNotifier {
     required String text,
     required int createdAtMs,
   }) async {
-    if (activePairId.isEmpty && activeIdToken != null && userUid.isNotEmpty) {
-      final pair = await discoverService.fetchActiveLivePair(idToken: activeIdToken!, myUid: userUid);
-      if (pair != null && pair.status == 'active') {
-        activePairId = pair.pairId;
-        partnerUid = pair.partnerUidFor(userUid);
+    final token = await ensureFreshToken();
+    if (token == null || token.isEmpty) return;
+
+    if (activePairId.isEmpty && userUid.isNotEmpty) {
+      final pairs = await discoverService.fetchMyLivePairs(idToken: token, myUid: userUid);
+      final active = pairs.where((p) => p.status == 'active').toList()
+        ..sort((a, b) => b.pairId.compareTo(a.pairId));
+      if (active.isNotEmpty) {
+        activePairId = active.first.pairId;
+        partnerUid = active.first.partnerUidFor(userUid);
       }
     }
-    if (activePairId.isEmpty || activeIdToken == null) return;
+    if (activePairId.isEmpty) return;
 
     final remoteMsg = LiveRemoteMessage(
       id: msgId,
@@ -1212,12 +1242,11 @@ class DuoStore extends ChangeNotifier {
       pairId: activePairId,
       msg: remoteMsg,
     );
-    if (!ok && activeRefreshToken != null && activeRefreshToken!.isNotEmpty) {
-      final fresh = await authService.refreshIdToken(activeRefreshToken!);
+    if (!ok) {
+      final fresh = await ensureFreshToken(forceRefresh: true);
       if (fresh != null) {
-        activeIdToken = fresh;
         ok = await discoverService.pushLiveMessage(
-          idToken: activeIdToken!,
+          idToken: fresh,
           pairId: activePairId,
           msg: remoteMsg,
         );
