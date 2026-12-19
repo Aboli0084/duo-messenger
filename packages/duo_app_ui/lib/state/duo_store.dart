@@ -377,11 +377,20 @@ class DuoStore extends ChangeNotifier {
   int? disappearingSeconds; // null = off
   String chatDraft = '';
 
-  // Build-time backend configuration (injected via --dart-define; never exposed in user UI)
-  final String workerBaseUrl = const String.fromEnvironment('DUO_API_URL', defaultValue: '');
-  final String firebaseProjectId = const String.fromEnvironment('DUO_FIREBASE_PROJECT', defaultValue: '');
+  // Public client endpoints (overridable via --dart-define; server secrets live ONLY on Cloudflare)
+  final String workerBaseUrl = const String.fromEnvironment(
+    'DUO_API_URL',
+    defaultValue: 'https://duo-secondary-api.abolfazleking00.workers.dev',
+  );
+  final String firebaseProjectId = const String.fromEnvironment(
+    'DUO_FIREBASE_PROJECT',
+    defaultValue: 'duo-messenger-ea523',
+  );
   final FirebaseAuthService authService = const FirebaseAuthService(
-    apiKey: String.fromEnvironment('DUO_FIREBASE_API_KEY', defaultValue: ''),
+    apiKey: String.fromEnvironment(
+      'DUO_FIREBASE_API_KEY',
+      defaultValue: 'AIzaSyD2wgkHpxb9h0C1GmsPrGjppNFov9RmlxE',
+    ),
   );
   String? activeIdToken;
   String lastBackupHash = '';
