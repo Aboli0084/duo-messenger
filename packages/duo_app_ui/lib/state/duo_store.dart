@@ -496,6 +496,8 @@ class DuoStore extends ChangeNotifier {
   List<LivePairRecord> incomingRequests = [];
   List<LivePairRecord> outgoingRequests = [];
   bool loadingDiscover = false;
+  bool myProfilePublishedOk = false;
+  String? discoverDiagnostic;
   String lastBackupHash = '';
   DateTime? lastBackupAt;
 
@@ -608,11 +610,24 @@ class DuoStore extends ChangeNotifier {
     } catch (_) {
       // Fresh local state if file unreadable
     }
-    if (isAuthenticated && activeRefreshToken != null && activeRefreshToken!.isNotEmpty) {
-      final refreshed = await authService.refreshIdToken(activeRefreshToken!);
-      if (refreshed != null) {
-        activeIdToken = refreshed;
-        await syncPublicDiscoverProfile();
+    // Ensure Firebase Web API key is bootstrapped from Cloudflare Worker if CI omitted --dart-define
+    await authService.bootstrapFromWorker(workerBaseUrl);
+
+    if (isAuthenticated) {
+      if (userUid.isEmpty || activeRefreshToken == null || activeRefreshToken!.isEmpty) {
+        // Pre-v4.1 zombie session without refreshToken: require one clean re-login so cloud sync works 100%!
+        isAuthenticated = false;
+        activeIdToken = null;
+        await _persist();
+      } else {
+        final refreshed = await authService.refreshIdToken(activeRefreshToken!);
+        if (refreshed != null && refreshed.isNotEmpty) {
+          activeIdToken = refreshed;
+          await syncPublicDiscoverProfile();
+          await refreshDiscoverProfiles(silent: true);
+        } else if (!authService.isConfigured) {
+          discoverDiagnostic = isFa ? 'خطا در دریافت تنظیمات سرور' : 'Server config unreachable';
+        }
       }
     }
     _startLiveSync();
@@ -621,6 +636,9 @@ class DuoStore extends ChangeNotifier {
 
   /// Guarantees a valid Firebase ID token (waits/refreshes from refreshToken if null or expired).
   Future<String?> ensureFreshToken({bool forceRefresh = false}) async {
+    if (!authService.isConfigured) {
+      await authService.bootstrapFromWorker(workerBaseUrl);
+    }
     if (!forceRefresh && activeIdToken != null && activeIdToken!.isNotEmpty) {
       return activeIdToken;
     }
@@ -894,6 +912,10 @@ class DuoStore extends ChangeNotifier {
           incomingRequests = newIncoming;
           outgoingRequests = newOutgoing;
           notifyListeners();
+        }
+        // Auto-refresh Discover profiles in background every ~9 seconds while unpaired!
+        if (_syncTick % 6 == 0 && !discoverProfileHidden) {
+          await refreshDiscoverProfiles(silent: true);
         }
         return;
       }
@@ -1455,8 +1477,14 @@ class DuoStore extends ChangeNotifier {
 
   Future<void> syncPublicDiscoverProfile() async {
     final token = await ensureFreshToken();
-    if (token == null || userUid.isEmpty) return;
-    await discoverService.upsertPublicProfile(
+    if (token == null || userUid.isEmpty) {
+      myProfilePublishedOk = false;
+      discoverDiagnostic = isFa
+          ? 'نشست احراز هویت فعال نیست — یک بار از حساب خارج و دوباره وارد شوید.'
+          : 'Auth session inactive — please sign out and sign in once.';
+      return;
+    }
+    var ok = await discoverService.upsertPublicProfile(
       idToken: token,
       profile: RealDiscoverUser(
         uid: userUid,
@@ -1473,9 +1501,40 @@ class DuoStore extends ChangeNotifier {
         inviteCode: inviteCode,
       ),
     );
+    if (!ok) {
+      final fresh = await ensureFreshToken(forceRefresh: true);
+      if (fresh != null) {
+        ok = await discoverService.upsertPublicProfile(
+          idToken: fresh,
+          profile: RealDiscoverUser(
+            uid: userUid,
+            displayName: userDisplayName.isEmpty ? 'DUO Member' : userDisplayName,
+            username: userHandle.isEmpty ? 'duo_user' : userHandle,
+            gender: userGender,
+            lookingFor: lookingForGender,
+            age: userAge,
+            approxCity: userCity,
+            bio: userBio,
+            languages: userLanguages,
+            interests: userInterests,
+            hidden: discoverProfileHidden || hasActivePartner,
+            inviteCode: inviteCode,
+          ),
+        );
+      }
+    }
+    myProfilePublishedOk = ok;
+    if (!ok) {
+      discoverDiagnostic = isFa
+          ? 'عدم ثبت پروفایل در سرور (کد ${discoverService.lastUpsertStatus}) — لطفاً مطمئن شوید ایمیل شما تایید شده است.'
+          : 'Profile publish failed (HTTP ${discoverService.lastUpsertStatus}) — ensure your email is verified.';
+    } else {
+      discoverDiagnostic = null;
+    }
+    final activeTok = activeIdToken ?? token;
     if (!hasActivePartner && inviteCode.isNotEmpty) {
       await discoverService.publishPairCode(
-        idToken: token,
+        idToken: activeTok,
         code: inviteCode,
         uid: userUid,
         displayName: userDisplayName.isEmpty ? 'DUO Member' : userDisplayName,
@@ -1483,7 +1542,7 @@ class DuoStore extends ChangeNotifier {
     }
     if (!hasActivePartner && burnInviteCode != null && burnInviteCode!.isNotEmpty) {
       await discoverService.publishPairCode(
-        idToken: token,
+        idToken: activeTok,
         code: burnInviteCode!,
         uid: userUid,
         displayName: userDisplayName.isEmpty ? 'DUO Member' : userDisplayName,
@@ -1491,13 +1550,18 @@ class DuoStore extends ChangeNotifier {
     }
   }
 
-  Future<void> refreshDiscoverProfiles() async {
-    loadingDiscover = true;
-    notifyListeners();
+  Future<void> refreshDiscoverProfiles({bool silent = false}) async {
+    if (!silent) {
+      loadingDiscover = true;
+      notifyListeners();
+    }
     final token = await ensureFreshToken();
     if (token == null || userUid.isEmpty) {
       discoverUsers = [];
       loadingDiscover = false;
+      discoverDiagnostic = isFa
+          ? 'توکن ورود یافت نشد — لطفاً یک بار از حساب خارج و دوباره وارد شوید.'
+          : 'Auth token missing — please sign out and sign in again.';
       notifyListeners();
       return;
     }
@@ -1509,7 +1573,7 @@ class DuoStore extends ChangeNotifier {
       idToken: activeIdToken ?? token,
       excludeUid: userUid,
     );
-    if (list.isEmpty) {
+    if (list.isEmpty && discoverService.lastFetchStatus != 200) {
       final fresh = await ensureFreshToken(forceRefresh: true);
       if (fresh != null) {
         if (!hasActivePartner && !discoverProfileHidden) {
@@ -1520,6 +1584,11 @@ class DuoStore extends ChangeNotifier {
           excludeUid: userUid,
         );
       }
+    }
+    if (discoverService.lastFetchStatus >= 400) {
+      discoverDiagnostic = isFa
+          ? 'خطای سرور در دریافت کاربران (کد ${discoverService.lastFetchStatus})'
+          : 'Discover query failed (HTTP ${discoverService.lastFetchStatus})';
     }
     discoverUsers = list;
     loadingDiscover = false;

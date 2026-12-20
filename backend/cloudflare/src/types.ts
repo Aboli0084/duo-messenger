@@ -20,6 +20,8 @@ export interface Env {
   MEDIA_BUCKET?: R2Bucket;
   AUTH_JWT_SECRET: string;
   ADMIN_JWT_SECRET: string;
+  PUBLIC_FIREBASE_WEB_KEY?: string;
+  PUBLIC_FIREBASE_PROJECT_ID?: string;
   ENVIRONMENT?: string;
   MAX_OFFLINE_TTL_DAYS?: string;
   MAX_FILE_BYTES?: string;

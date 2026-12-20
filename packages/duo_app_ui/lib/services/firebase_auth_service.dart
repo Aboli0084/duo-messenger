@@ -22,18 +22,40 @@ class FirebaseAuthResult {
 /// Real cross-platform Firebase Auth REST client (Android, iOS, Windows, macOS, Linux)
 /// using dart:io HttpClient — zero native plugin build friction.
 class FirebaseAuthService {
-  final String apiKey;
+  String apiKey;
   static const String _base = 'https://identitytoolkit.googleapis.com/v1';
 
-  const FirebaseAuthService({required this.apiKey});
+  FirebaseAuthService({required String apiKey}) : apiKey = apiKey.trim();
 
   bool get isConfigured => apiKey.trim().isNotEmpty;
+
+  /// Dynamically loads the public Firebase Web API Key from our Cloudflare Worker `/v1/client-config`
+  /// whenever `--dart-define=DUO_FIREBASE_API_KEY` was omitted or empty in CI.
+  Future<void> bootstrapFromWorker(String workerBaseUrl) async {
+    if (isConfigured) return;
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 10);
+    try {
+      final uri = Uri.parse('${workerBaseUrl.replaceAll(RegExp(r'/+$'), '')}/v1/client-config');
+      final req = await client.getUrl(uri);
+      final res = await req.close();
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        final data = jsonDecode(await res.transform(utf8.decoder).join()) as Map<String, dynamic>;
+        final key = (data['firebaseWebApiKey'] as String? ?? '').trim();
+        if (key.isNotEmpty) {
+          apiKey = key;
+        }
+      }
+    } catch (_) {
+    } finally {
+      client.close(force: true);
+    }
+  }
 
   Future<Map<String, dynamic>> _post(String endpoint, Map<String, dynamic> body) async {
     final client = HttpClient();
     client.connectionTimeout = const Duration(seconds: 15);
     try {
-      final uri = Uri.parse('$_base/$endpoint?key=$apiKey');
+      final uri = Uri.parse('$_base/$endpoint?key=${apiKey.trim()}');
       final req = await client.postUrl(uri);
       req.headers.contentType = ContentType.json;
       req.write(jsonEncode(body));
@@ -136,7 +158,7 @@ class FirebaseAuthService {
     if (!isConfigured || refreshToken.isEmpty) return null;
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
     try {
-      final uri = Uri.parse('https://securetoken.googleapis.com/v1/token?key=$apiKey');
+      final uri = Uri.parse('https://securetoken.googleapis.com/v1/token?key=${apiKey.trim()}');
       final req = await client.postUrl(uri);
       req.headers.contentType = ContentType.json;
       req.write(jsonEncode({

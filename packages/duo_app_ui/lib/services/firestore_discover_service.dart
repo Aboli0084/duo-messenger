@@ -78,7 +78,9 @@ class LiveRemoteMessage {
 /// 3) `live_pairs` & `live_pairs/{id}/messages` (real 2-device pairing & live message sync)
 class FirestoreDiscoverService {
   final String projectId;
-  const FirestoreDiscoverService({required this.projectId});
+  int lastUpsertStatus = 0;
+  int lastFetchStatus = 0;
+  FirestoreDiscoverService({required this.projectId});
 
   String get _base => 'https://firestore.googleapis.com/v1/projects/$projectId/databases/(default)/documents';
 
@@ -124,7 +126,14 @@ class FirestoreDiscoverService {
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
     try {
       final safeUsername = sanitizeUsername(profile.username, profile.uid);
-      final safeName = profile.displayName.trim().isEmpty ? 'DUO User' : profile.displayName.trim();
+      final rawName = profile.displayName.trim().isEmpty ? 'DUO User' : profile.displayName.trim();
+      final safeName = rawName.length > 60 ? rawName.substring(0, 60) : rawName;
+      final safeLookingFor = const {'male', 'female', 'any'}.contains(profile.lookingFor) ? profile.lookingFor : 'any';
+      final safeCity = profile.approxCity.length > 80 ? profile.approxCity.substring(0, 80) : profile.approxCity;
+      final safeBio = profile.bio.length > 500 ? profile.bio.substring(0, 500) : profile.bio;
+      final safeLangs = (profile.languages.isEmpty ? ['فارسی'] : profile.languages).take(10).toList();
+      final safeInterests = profile.interests.take(20).toList();
+
       final uri = Uri.parse('$_base/public_profiles/${profile.uid}');
       final req = await client.patchUrl(uri);
       req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $idToken');
@@ -135,30 +144,29 @@ class FirestoreDiscoverService {
         'displayName': {'stringValue': safeName},
         'username': {'stringValue': safeUsername},
         'gender': {'stringValue': profile.gender == 'female' ? 'female' : 'male'},
-        'lookingFor': {'stringValue': profile.lookingFor},
+        'lookingFor': {'stringValue': safeLookingFor},
         'age': {'integerValue': profile.age.clamp(18, 120).toString()},
-        'approxCity': {'stringValue': profile.approxCity},
-        'bio': {'stringValue': profile.bio},
+        'approxCity': {'stringValue': safeCity},
+        'bio': {'stringValue': safeBio},
         'hidden': {'booleanValue': profile.hidden},
         'languages': {
           'arrayValue': {
-            'values': (profile.languages.isEmpty ? ['فارسی'] : profile.languages)
-                .map((e) => {'stringValue': e})
-                .toList(),
+            'values': safeLangs.map((e) => {'stringValue': e}).toList(),
           },
         },
         'interests': {
           'arrayValue': {
-            'values': profile.interests.map((e) => {'stringValue': e}).toList(),
+            'values': safeInterests.map((e) => {'stringValue': e}).toList(),
           },
         },
       };
-      if (profile.inviteCode.isNotEmpty) {
+      if (profile.inviteCode.length >= 4 && profile.inviteCode.length <= 24) {
         fields['inviteCode'] = {'stringValue': profile.inviteCode};
       }
 
       req.write(jsonEncode({'fields': fields}));
       final res = await req.close();
+      lastUpsertStatus = res.statusCode;
       await res.drain<void>();
       return res.statusCode >= 200 && res.statusCode < 300;
     } catch (_) {
@@ -397,6 +405,7 @@ class FirestoreDiscoverService {
         },
       }));
       final res = await req.close();
+      lastFetchStatus = res.statusCode;
       if (res.statusCode < 200 || res.statusCode >= 300) return [];
       final rows = jsonDecode(await res.transform(utf8.decoder).join()) as List<dynamic>;
       final out = <LivePairRecord>[];
@@ -568,6 +577,7 @@ class FirestoreDiscoverService {
         },
       }));
       final res = await req.close();
+      lastFetchStatus = res.statusCode;
       if (res.statusCode < 200 || res.statusCode >= 300) return [];
       final rows = jsonDecode(await res.transform(utf8.decoder).join()) as List<dynamic>;
 

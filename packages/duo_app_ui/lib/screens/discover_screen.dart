@@ -205,7 +205,7 @@ class _DiscoverHubScreenState extends State<DiscoverHubScreen> with SingleTicker
           IconButton(
             tooltip: isFa ? 'به‌روزرسانی کاربران واقعی' : 'Refresh Live Users',
             icon: const Icon(Icons.refresh_rounded),
-            onPressed: store.refreshDiscoverProfiles,
+            onPressed: () => store.refreshDiscoverProfiles(),
           ),
           IconButton(
             tooltip: isFa ? 'مخفی‌سازی پروفایل من' : 'Hide My Profile',
@@ -263,6 +263,34 @@ class _DiscoverHubScreenState extends State<DiscoverHubScreen> with SingleTicker
                     style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
                   ),
                   const SizedBox(height: 8),
+                  if (widget.store.discoverDiagnostic != null)
+                    Container(
+                      margin: const EdgeInsets.only(bottom: 10),
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      decoration: BoxDecoration(
+                        color: DuoColors.crimson.withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Text(
+                        widget.store.discoverDiagnostic!,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(fontSize: 12, color: DuoColors.crimson, fontWeight: FontWeight.w600),
+                      ),
+                    )
+                  else if (widget.store.myProfilePublishedOk)
+                    Container(
+                      margin: const EdgeInsets.only(bottom: 10),
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: DuoColors.emerald.withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(99),
+                      ),
+                      child: Text(
+                        isFa ? 'پروفایل شما در سرور آنلاین است ✓' : 'Your profile is live on server ✓',
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(fontSize: 11.5, color: DuoColors.emerald, fontWeight: FontWeight.w700),
+                      ),
+                    ),
                   Text(
                     isFa
                         ? 'فیلتر فعلی: ${_genderLabel(_genderFilter, true)} (${_ageRange.start.round()} تا ${_ageRange.end.round()} سال). تمام کاربران دمو حذف شده‌اند و فقط اکانت‌های واقعی ثبت‌نام‌شده نمایش داده می‌شوند.'

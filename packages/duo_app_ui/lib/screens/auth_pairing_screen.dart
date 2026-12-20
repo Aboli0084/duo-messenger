@@ -71,6 +71,8 @@ class _AuthOnboardingScreenState extends State<AuthOnboardingScreen> {
       _info = null;
     });
 
+    await store.authService.bootstrapFromWorker(store.workerBaseUrl);
+
     final res = _isLogin
         ? await store.authService.signIn(email, _passCtrl.text)
         : await store.authService.signUp(email, _passCtrl.text);

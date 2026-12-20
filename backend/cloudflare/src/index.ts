@@ -140,8 +140,16 @@ export default {
       return json({
         service: 'duo-secondary-api',
         status: 'ok',
-        version: '1.0.0',
+        version: '1.1.0',
         timestamp: Date.now(),
+      });
+    }
+
+    // 1b. Public Firebase client bootstrap config (keeps API key out of public Git source while guaranteeing client builds always work)
+    if (method === 'GET' && path === '/v1/client-config') {
+      return json({
+        firebaseProjectId: env.PUBLIC_FIREBASE_PROJECT_ID || 'duo-messenger-ea523',
+        firebaseWebApiKey: env.PUBLIC_FIREBASE_WEB_KEY || '',
       });
     }
 
